@@ -2,10 +2,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
-from replicator import (OutputExistsError, ReplicationError, find_bases, get_at, parse_nmsbase,
+from base_files import OwnershipOptions
+from replicator import (OutputExistsError, ReplicationError, find_bases, get_at, load_json, parse_nmsbase,
                         replicate, select_base, serialize_json, write_outputs)
 from main import main
+from wizard import Wizard
 
 
 def base(name, address, parts):
@@ -40,6 +44,36 @@ class ReplicatorTests(unittest.TestCase):
         with self.assertRaises(ReplicationError):
             select_base(find_bases(self.save), 'Original')
         self.assertEqual(select_base(find_bases(self.save), '2').selector, '1')
+
+    def test_wizard_strips_only_companion_export_and_preserves_destination_metadata(self):
+        source_info, target = find_bases(self.save)
+        source = get_at(self.save, source_info.path)
+        destination = get_at(self.save, target.path)
+        destination.update(Owner={'UID': 'destination', 'LID': 'local', 'PTK': 'ST'},
+                           Position=[10, 20, 30], Forward=[1, 0, 0], RID='destination-rid',
+                           LastEditedById='destination-editor', LastEditedByUsername='Destination')
+        original = serialize_json(self.save)
+        wizard = SimpleNamespace(
+            destination_save=self.save, target=target, source_record=source,
+            root=Mock(), preferences=Mock(), body=Mock(), page=Mock(), navigation=Mock(), restart=Mock(),
+            folder_buttons=Mock(), initial_gamesave_folder=Mock(return_value=None),
+            ownership_options=Mock(return_value=OwnershipOptions(enabled=True)))
+        with tempfile.TemporaryDirectory() as directory:
+            json_path = Path(directory) / 'out.json'
+            with (patch('wizard.filedialog.asksaveasfilename', return_value=str(json_path)),
+                  patch('wizard.ttk.Label')):
+                Wizard.try_export(wizard, None)
+            output = load_json(json_path)
+            expected = {**destination, 'Objects': source['Objects']}
+            self.assertEqual(get_at(output, target.path), expected)
+            self.assertEqual(get_at(output, source_info.path), source)
+            companion = load_json(json_path.with_suffix('.nmsbase'))
+            for key in ('Owner', 'LastEditedById', 'LastEditedByUsername'):
+                self.assertNotIn(key, companion)
+                del expected[key]
+            self.assertEqual(companion, expected)
+            self.assertEqual(serialize_json(self.save), original)
+            wizard.folder_buttons.assert_called_once_with([json_path.parent])
 
     def test_reject_malformed_nmsbase(self):
         with self.assertRaises(ReplicationError):

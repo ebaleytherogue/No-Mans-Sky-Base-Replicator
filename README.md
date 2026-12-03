@@ -15,7 +15,29 @@ Open **Bulk Base Export** and choose a full NMSE gamesave JSON export. The same 
 - **Export All Bases as .nmsbase** opens a parent-folder browser, then lets you accept or edit the proposed `Exported_Bases_ALL_YYYY-MM-DD_HHMM` folder name.
 - **Export Other Players' Bases as .nmsbase** opens a parent-folder browser. It excludes bases confirmed as yours and creates sibling `Exported_Bases_OTHER_PLAYERS_YYYY-MM-DD_HHMM` and `Exported_Bases_OWNERSHIP_UNKNOWN_YYYY-MM-DD_HHMM` folders for categories with qualifying records.
 
-The destination browser starts in the most recent input directory used during the current session, when it is available. Folder timestamps use local time. Repeated folder or base names receive numbered suffixes. Each created folder includes an `Export_Manifest.md` with the source, ownership evidence, and per-base outcomes.
+With **Remember browsed locations** enabled, the destination browser can start in the most recent input directory. Folder timestamps use local time. Repeated folder or base names receive numbered suffixes. Each created folder includes an `Export_Manifest.md` with per-base outcomes and any retained owner identifiers. Export completion screens offer **Open destination folder in File Explorer** for each output location.
+
+### Ownership controls
+
+**Exclude Bases Ownership Information from Export** is off by default. Enable it on the replication review, bulk export, or archive action screen to strip the owner record, last-editor identifiers, and platform token from exported `.nmsbase` files.
+
+- With both subordinate boxes clear, all exported base records are stripped.
+- **Keep my ownership information in my exported bases** preserves ownership only on bases the Replicator can identify as yours. It strips bases with uncertain ownership as well as other players’ bases.
+- **Remove other players’ ownership information** on its own strips only records identified as other players’ bases. It preserves ownership on ambiguous records. When both boxes are checked, only confirmed ownership by you is preserved.
+
+Bulk export classifies each base using the original gamesave data. The replication gamesave retains the destination slot’s owner, address, position, and orientation under every export setting. Only its `Objects` array is replaced, so visiting the same site loads the new construction.
+
+Use **Strip Ownership from Base Exports** to remove ownership from existing `.nmsbase` files in a selected folder. **Include sub-folders** starts unchecked. Review the folder and file count at the **Are you sure?** prompt. This operation rewrites qualifying base exports in place and reports any unreadable or invalid files. It skips linked files and folders and leaves gamesave JSON and sidecars alone.
+
+### Inspect, repair, and edit base types
+
+**Inspect or Repair Base File** reports JSON and base structure problems such as duplicate keys, missing location fields, or invalid object vectors. The optional repair writes a new `.nmsbase` copy. It can remove a UTF-8 byte order mark and normalize a recognized legacy string-valued `BaseType`. Missing coordinates, damaged objects, and ambiguous JSON require manual review. The original file and any sidecars stay in place.
+
+The inspector displays the current type and offers **Modify Base Type** with alternative `BaseType.PersistentBaseTypes` values and an experimental-use warning. The same control appears when you select a single base and choose **Archive a copy and leave bases in the gamesave**. A type change updates the copied record’s type field. It does not convert geometry, position, or game-specific metadata to the new type. Experimental archive copies appear in the catalog for identification and are excluded from the Replicator’s restore workflow. The picker includes the seven documented [MBINCompiler enum values](https://monkeyman192.github.io/MBINCompiler/classes/gc/GcPersistentBaseTypes/) plus `PlayerSpaceBase`, `PlayerShipBase`, and `UITempShipBase`.
+
+### File preferences
+
+Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, and gamesave JSON files. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
 
 ## Prepare your exports
 
@@ -38,7 +60,7 @@ The portable folder also includes a quick-start guide and a **Python Examples** 
    | Workflow | Files to choose |
    | --- | --- |
    | **One gamesave JSON** | One full JSON export containing two distinct bases. |
-   | **Two gamesave JSON files** | Separate full JSON exports for the source and destination. |
+   | **Two gamesave JSON files – For use with one moved reference object** | Separate full JSON exports for the source and destination. |
    | **Source .nmsbase and destination gamesave JSON** | One raw source base export and one full destination JSON export. |
 
 2. On **Choose input files**, click **Browse…** for each requested file, then click **Load bases**.
@@ -56,7 +78,7 @@ Open **Archive, Shelve, and Restore** and select a full NMSE gamesave JSON expor
 
 ### Configure the three placeholders
 
-Create `Placeholder_Bases` beside the portable EXE or beside `wizard.py` when running from source. Extract the three files from [Base_Replicator_Base_Templates.zip](Base_Replicator_Base_Templates.zip) into that folder.
+Create `Placeholder_Bases` beside the portable EXE or beside `wizard.py` when running from source, or select a different folder in **File → Preferences**. Extract the three files from [Base_Replicator_Base_Templates.zip](Base_Replicator_Base_Templates.zip) into that folder.
 
 1. `1_Floor_Plus_Teleporter.nmsbase`
 2. `2_Minimal_Shelter_Teleporter.nmsbase`
@@ -68,7 +90,7 @@ You can substitute your own raw NMSE planetary `.nmsbase` exports. Keep exactly 
 
 Choose **Restore** to scan the configured archive and shelf folders. Keep each raw `.nmsbase` with its matching `.archive.json` catalog file. The catalog can show multiple versions and accepts wildcard filters for the base name, address, action, date, or source filename.
 
-- **Restore to original location** looks for the saved galactic address and position, checks the base identity, and stops if the match is conflicting or ambiguous. It replaces only construction at a matching base. If the site is vacant, it reinserts the complete stored record into its original base list.
+- **Restore to original location** looks for the saved galactic address and position, checks the base identity, and stops if the match is conflicting or ambiguous. It replaces only construction at a matching base. If the site is vacant, it reinserts the complete stored record into its original base list when the record still contains ownership. Use an existing base slot to restore construction from a stripped backup.
 - **Restore to another location** uses an existing planetary base you select. The wizard verifies a complete backup of that destination in `Shelved_Bases` before writing the new JSON. The destination keeps its identity and location, and the stored source entry stays available.
 - If an original-location restore replaces different construction, the wizard verifies a complete backup of the existing base before writing the new JSON. For an archived entry, that backup goes to `Shelved_Bases`. For a shelf entry returning to its original site, it goes to `Exported_Bases`, a folder beside `Shelved_Bases`. After verifying the output JSON, the wizard copies and verifies the restored shelf pair in `Exported_Bases` before removing the pair from the shelf.
 
@@ -80,7 +102,7 @@ Archive-and-remove, shelving, and restore produce a new timestamped gamesave JSO
 2. If you use the base-only output instead, select the existing destination base in NMSE and choose **Import**. The `.nmsbase` import route still needs in-game verification.
 3. Load the game and visit the destination before committing to the result. Check the Base Computer, part placement, and connections.
 
-The Replicator copies object data as-is. It applies no translation, rotation, height correction, or terrain edits. The same geometry can appear buried or floating on different terrain. The app works on exported files and supports planetary bases. Freighter, space-station, asteroid, and corvette bases are outside scope.
+The Replicator copies object data as-is. It applies no translation, rotation, height correction, or terrain edits. The same geometry can appear buried or floating on different terrain. The app works on exported files. Replication, shelving, and restoration are intended for planetary bases. The experimental type editor supports additional type values in standalone exports.
 
 
 ## Python command line

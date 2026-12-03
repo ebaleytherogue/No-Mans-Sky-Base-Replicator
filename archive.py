@@ -2,10 +2,11 @@
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
-from math import isfinite
 from pathlib import Path
 import re
 
+from base_files import OwnershipOptions, is_vector, with_base_type
+from bulk_export import export_record, save_player
 from replicator import (BaseInfo, ReplicationError, find_bases, get_at, load_json,
                         parse_nmsbase, replicate, serialize_json, write_outputs)
 
@@ -35,6 +36,8 @@ class StoredBase:
     action: str
     saved_at: str
     source_save: str
+    ownership_removed: bool = False
+    experimental_type: bool = False
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,7 @@ def discover_templates(directory: Path) -> list[Template]:
             if any(not isinstance(obj, dict) or not isinstance(obj.get('ObjectID'), str)
                    or not obj['ObjectID'].strip() for obj in objects):
                 raise ReplicationError('Every construction object must have an ObjectID.')
-            if any(not _vector(obj.get(key)) for obj in objects for key in ('Position', 'Up', 'At')):
+            if any(not is_vector(obj.get(key)) for obj in objects for key in ('Position', 'Up', 'At')):
                 raise ReplicationError('Every construction object must have valid Position, Up, and At vectors.')
             if sum(obj['ObjectID'] == '^BASE_FLAG' for obj in objects) != 1:
                 raise ReplicationError('The template must contain exactly one Base Computer.')
@@ -91,8 +94,6 @@ def _catalog_path(path: Path) -> Path:
 
 def read_entry(path: Path) -> StoredBase:
     record = parse_nmsbase(load_json(path))
-    if not _is_planetary(record):
-        raise ReplicationError(f'{path.name} is not a planetary base.')
     details = load_json(_catalog_path(path))
     if not isinstance(details, dict) or details.get('version') != 1:
         raise ReplicationError(f'Unsupported catalog record for {path.name}.')
@@ -101,16 +102,22 @@ def read_entry(path: Path) -> StoredBase:
     action = details.get('action')
     saved_at = details.get('saved_at')
     source_save = details.get('source_save')
+    ownership_removed = details.get('ownership_removed', False)
+    experimental_type = details.get('experimental_type', False)
     if (not isinstance(array_path, list) or not array_path
             or array_path[-1] != 'PersistentPlayerBases'
             or any(not isinstance(key, str) and (type(key) is not int or key < 0)
                    for key in array_path)
             or type(index) is not int or index < 0 or not isinstance(action, str)
             or action not in ACTIONS or not isinstance(saved_at, str)
-            or not isinstance(source_save, str)):
+            or not isinstance(source_save, str) or type(ownership_removed) is not bool
+            or type(experimental_type) is not bool):
         raise ReplicationError(f'Invalid catalog record for {path.name}.')
+    if not _is_planetary(record) and not (experimental_type and action == 'export'):
+        raise ReplicationError(f'{path.name} is not a planetary base.')
     datetime.fromisoformat(saved_at)
-    return StoredBase(path, record, tuple(array_path), index, action, saved_at, source_save)
+    return StoredBase(path, record, tuple(array_path), index, action, saved_at, source_save,
+                      ownership_removed, experimental_type)
 
 
 def scan_catalog(*folders: Path) -> tuple[list[StoredBase], list[str]]:
@@ -134,23 +141,33 @@ def scan_catalog(*folders: Path) -> tuple[list[StoredBase], list[str]]:
 
 
 def _write_backups(save, bases: list[BaseInfo], folder: Path, action: str,
-                   source_save: Path, now: datetime) -> list[Path]:
+                   source_save: Path, now: datetime, ownership_options=OwnershipOptions(),
+                   replacement_type=None) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     outputs = {}
     paths = []
     stamp = now.strftime('%Y-%m-%d_%H%M%S_%f')
+    player = save_player(save) if ownership_options.enabled else {}
     for number, base in enumerate(bases, 1):
         name = re.sub(r'[^\w.-]+', '_', base.name).strip('_.')[:70] or 'Base'
         path = folder / f'{stamp}_{number:03d}_{name}.nmsbase'
-        outputs[path] = serialize_json(get_at(save, base.path))
-        outputs[_catalog_path(path)] = serialize_json({
+        record = get_at(save, base.path)
+        exported = export_record(record, player, ownership_options)
+        details = {
             'version': 1,
             'action': action,
             'saved_at': now.isoformat(),
             'source_save': source_save.name,
             'array_path': base.path[:-1],
             'index': base.path[-1],
-        })
+        }
+        if exported != record:
+            details['ownership_removed'] = True
+        if replacement_type is not None:
+            exported = with_base_type(exported, replacement_type)
+            details['experimental_type'] = True
+        outputs[path] = serialize_json(exported)
+        outputs[_catalog_path(path)] = serialize_json(details)
         paths.append(path)
     write_outputs(outputs)
     for path, expected in outputs.items():
@@ -188,14 +205,19 @@ def _move_to_exported_bases(entry: StoredBase, exports: Path) -> Path:
 
 def store_bases(save, source_save: Path, selected: list[BaseInfo], action: str,
                 folder: Path, output: Path | None = None,
-                template: Template | None = None) -> list[Path]:
-    """Verify all complete backups before publishing a modified gamesave."""
+                template: Template | None = None, *, ownership_options=OwnershipOptions(),
+                replacement_type=None) -> list[Path]:
+    """Verify the backups before writing a modified gamesave."""
     available = {base.path for base in archive_candidates(save)}
     paths = {base.path for base in selected}
     if not paths or len(paths) != len(selected) or not paths <= available:
         raise ReplicationError('Select distinct bases from the current gamesave.')
     if action not in {'archive', 'shelve', 'export'}:
         raise ReplicationError('Choose an archive or shelving action.')
+    if replacement_type is not None:
+        if action != 'export' or len(selected) != 1:
+            raise ReplicationError('Base type editing requires archiving a copy of one base.')
+        with_base_type(get_at(save, selected[0].path), replacement_type)
     if action != 'export':
         if output is None:
             raise ReplicationError('Choose where to save the modified gamesave.')
@@ -212,7 +234,8 @@ def store_bases(save, source_save: Path, selected: list[BaseInfo], action: str,
             else:
                 get_at(modified, path)['Objects'] = deepcopy(template.record['Objects'])
         data = serialize_json(modified)
-    backups = _write_backups(save, selected, folder, action, source_save, datetime.now())
+    backups = _write_backups(save, selected, folder, action, source_save, datetime.now(),
+                             ownership_options, replacement_type)
     if data is not None:
         write_outputs({output: data})
     return backups
@@ -221,15 +244,9 @@ def store_bases(save, source_save: Path, selected: list[BaseInfo], action: str,
 def _original_location(record):
     position = record.get('Position')
     address = record.get('GalacticAddress')
-    if address is None or not _vector(position):
+    if address is None or not is_vector(position):
         raise ReplicationError('The stored record has no usable original location.')
     return address, position
-
-
-def _vector(value):
-    return (isinstance(value, list) and len(value) == 3
-            and all((type(component) is float and isfinite(component))
-                    or (type(component) is int and abs(component) <= 10**308) for component in value))
 
 
 def _is_planetary(record):
@@ -278,6 +295,8 @@ def restore_base(save, source_save: Path, entry: StoredBase, output: Path,
     _check_output(output, source_save)
     if read_entry(entry.path) != entry:
         raise ReplicationError('The stored base changed. Reopen the catalog and select it again.')
+    if entry.experimental_type:
+        raise ReplicationError('This is an experimental base type export. Choose a regular backup to restore.')
     original = destination is None
     move_to_exports = (original and entry.action in {'shelve', 'displaced', 'restore'}
                        and entry.path.parent.resolve() == shelf_folder.resolve())
@@ -288,6 +307,8 @@ def restore_base(save, source_save: Path, entry: StoredBase, output: Path,
         raise ReplicationError('Choose a destination base from the current gamesave.')
 
     if destination is None:
+        if entry.ownership_removed or 'Owner' not in entry.record:
+            raise ReplicationError('This export has no intact ownership record. Restore construction into an existing base.')
         modified = deepcopy(save)
         try:
             bases = get_at(modified, entry.array_path)

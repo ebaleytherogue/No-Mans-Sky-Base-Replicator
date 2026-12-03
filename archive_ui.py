@@ -1,15 +1,14 @@
 """Archive, Shelve, and Restore workflow for the Windows wizard."""
 from fnmatch import fnmatchcase
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-import os
-import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from archive import (EXPORTED_BASES, RestoreResult, archive_candidates, discover_templates,
                      original_destination, restore_base, scan_catalog, store_bases, timestamped_json)
-from replicator import ReplicationError, load_json, serialize_json
+from base_file_ui import type_editor
+from preferences import GAMESAVES
+from replicator import ReplicationError, get_at, load_json
 
 
 class ArchiveUI:
@@ -17,18 +16,13 @@ class ArchiveUI:
         self.wizard = wizard
         self.root = wizard.root
         self.body = wizard.body
-        app = Path(sys.executable) if getattr(sys, 'frozen', False) else Path(__file__)
-        self.templates_folder = app.resolve().parent / 'Placeholder_Bases'
-        self.settings = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'NMS Base Replicator' / 'folders.json'
-        try:
-            settings = load_json(self.settings) if self.settings.exists() else {}
-        except ReplicationError:
-            settings = {}
-        self.folders = {}
-        for name in ('Archived_Bases', 'Shelved_Bases'):
-            saved = settings.get(name) if isinstance(settings, dict) else None
-            self.folders[name] = tk.StringVar(value=saved if isinstance(saved, str) and saved else
-                                               str(Path.home() / 'Documents' / name))
+        self.folders = {name: tk.StringVar() for name in
+                        ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases')}
+        self.refresh_folders()
+
+    def refresh_folders(self):
+        for name, variable in self.folders.items():
+            variable.set(self.wizard.preferences.folder(name))
 
     def open(self):
         self.wizard.page('Archive, Shelve, and Restore', 'Choose an NMSE gamesave JSON export.')
@@ -47,28 +41,15 @@ class ArchiveUI:
         ttk.Button(bar, text='Archive or Shelve', command=lambda: self.load(False)).pack(side='right', padx=8)
 
     def choose_folder(self, name):
-        path = filedialog.askdirectory(parent=self.root, title=f'Choose a parent folder for {name}')
+        title = f'Choose a folder for {name}' if name == 'Placeholder_Bases' else f'Choose a parent folder for {name}'
+        path = filedialog.askdirectory(parent=self.root, title=title, initialdir=self.folder(name))
         if not path:
             return
         folder = Path(path)
-        if folder.name.casefold() != name.casefold():
+        if name != 'Placeholder_Bases' and folder.name.casefold() != name.casefold():
             folder /= name
-        values = {key: variable.get() for key, variable in self.folders.items()}
-        values[name] = str(folder)
-        temporary = None
-        try:
-            self.settings.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile(dir=self.settings.parent, delete=False) as handle:
-                temporary = Path(handle.name)
-                handle.write(serialize_json(values))
-            temporary.replace(self.settings)
-        except OSError as exc:
-            self.error(exc)
-            return
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
         self.folders[name].set(str(folder))
+        self.wizard.preferences.remember(name, folder)
 
     def load(self, restoring):
         try:
@@ -185,21 +166,44 @@ class ArchiveUI:
         for value, label in choices:
             ttk.Radiobutton(self.body, text=label, variable=action, value=value).pack(anchor='w', pady=3)
         try:
-            templates = discover_templates(self.templates_folder)
+            templates = discover_templates(self.folder('Placeholder_Bases'))
             warning = ''
         except (OSError, ValueError, OverflowError) as exc:
             templates = []
             warning = str(exc)
-        picker = ttk.Combobox(self.body, values=[template.label for template in templates], state='readonly')
-        picker.pack(fill='x', pady=(12, 0))
+        shelf_options = ttk.Frame(self.body)
+        picker = ttk.Combobox(shelf_options, values=[template.label for template in templates], state='readonly')
+        picker.pack(fill='x')
         if templates:
             picker.current(0)
         else:
             picker.configure(state='disabled')
-            ttk.Label(self.body, text=warning, wraplength=630).pack(anchor='w', pady=8)
+            ttk.Label(shelf_options, text=warning, wraplength=630).pack(anchor='w', pady=8)
+
+        self.wizard.ownership_controls()
+        selected = [self.bases[index] for index in sorted(self.selected)]
+        type_panel = None
+        if len(selected) == 1:
+            type_panel, replacement = type_editor(self.body, get_at(self.save, selected[0].path))
+
+        def update_options(*_):
+            shelf_options.pack_forget()
+            if type_panel is not None:
+                type_panel.pack_forget()
+                if action.get() == 'export':
+                    type_panel.pack(fill='x', pady=(8, 0))
+            if action.get() == 'shelve':
+                shelf_options.pack(fill='x', pady=(8, 0))
+
+        action.trace_add('write', update_options)
+        update_options()
 
         def run():
             mode = action.get()
+            new_type = replacement() if mode == 'export' and type_panel is not None else None
+            if new_type == '':
+                self.error('Choose a different base type.')
+                return
             template = None
             if mode == 'shelve':
                 index = picker.current()
@@ -207,7 +211,7 @@ class ArchiveUI:
                     self.error(warning or 'Choose a placeholder.')
                     return
                 try:
-                    current = discover_templates(self.templates_folder)
+                    current = discover_templates(self.folder('Placeholder_Bases'))
                     if current != templates:
                         self.choose_action()
                         raise ReplicationError('The placeholders changed. Review the refreshed choices.')
@@ -221,14 +225,19 @@ class ArchiveUI:
             folder = self.folder('Shelved_Bases' if mode == 'shelve' else 'Archived_Bases')
             label = dict(choices)[mode]
             detail = f'{label}?\n\nBases: {len(self.selected)}\nBackups: {folder}'
+            options = self.wizard.ownership_options()
+            if options.enabled:
+                detail += '\nOwnership exclusion applies to backup files. A stripped copy requires an existing base for restore.'
+            if new_type:
+                detail += f'\nExport base type: {new_type}'
             if template:
                 detail += f'\nPlaceholder: {template.label}'
             if output:
                 detail += f'\nGamesave: {output}'
             if not messagebox.askokcancel('Confirm archive or shelving', detail, parent=self.root):
                 return
-            selected = [self.bases[index] for index in sorted(self.selected)]
-            self.finish(lambda: store_bases(self.save, self.source, selected, mode, folder, output, template),
+            self.finish(lambda: store_bases(self.save, self.source, selected, mode, folder, output, template,
+                                            ownership_options=options, replacement_type=new_type),
                         output)
 
         self.wizard.navigation(self.select_bases, 'Continue', run)
@@ -253,14 +262,19 @@ class ArchiveUI:
                 address = str(record['GalacticAddress'])
                 if any(self.matches(pattern.get(), str(value)) for value in
                        (name, address, entry.action, entry.saved_at, entry.source_save)):
+                    action = 'Experimental' if entry.experimental_type else entry.action.capitalize()
                     tree.insert('', 'end', iid=str(index), values=(
-                        name, entry.action.capitalize(), entry.saved_at[:19].replace('T', ' '),
+                        name, action, entry.saved_at[:19].replace('T', ' '),
                         address, len(record['Objects'])))
 
         def pick():
             rows = tree.selection()
             if rows:
-                self.restore_options(entries[int(rows[0])])
+                entry = entries[int(rows[0])]
+                if entry.experimental_type:
+                    self.error('This is an experimental base type export. Choose a regular backup to restore.')
+                    return
+                self.restore_options(entry)
             else:
                 self.error('Select a stored base.')
 
@@ -313,7 +327,7 @@ class ArchiveUI:
 
     def output_path(self):
         folder = filedialog.askdirectory(parent=self.root, title='Choose a folder for the new gamesave JSON',
-                                        initialdir=self.source.parent)
+                                        initialdir=self.wizard.initial_gamesave_folder() or self.source.parent)
         return timestamped_json(Path(folder)) if folder else None
 
     def finish(self, operation, output):
@@ -331,6 +345,7 @@ class ArchiveUI:
         if backups:
             ttk.Label(self.body, text=str(backups[0].parent), wraplength=630).pack(anchor='w')
         if output:
+            self.wizard.preferences.remember(GAMESAVES, output.parent)
             ttk.Label(self.body, text=str(output), wraplength=630).pack(anchor='w', pady=(8, 0))
         if isinstance(result, RestoreResult):
             if result.moved_to:
@@ -338,6 +353,12 @@ class ArchiveUI:
                           wraplength=630).pack(anchor='w', pady=(8, 0))
             if result.move_warning:
                 ttk.Label(self.body, text=result.move_warning, wraplength=630).pack(anchor='w', pady=(8, 0))
+        folders = [path.parent for path in backups]
+        if output:
+            folders.append(output.parent)
+        if isinstance(result, RestoreResult) and result.moved_to:
+            folders.append(result.moved_to.parent)
+        self.wizard.folder_buttons(folders)
         self.wizard.navigation(None, 'Start again', self.wizard.restart)
 
     def error(self, error):

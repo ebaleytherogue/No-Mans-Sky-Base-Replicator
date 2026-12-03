@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from replicator import OutputExistsError, ReplicationError, iter_base_records, serialize_json, write_outputs
+from base_files import OwnershipOptions
 
 
 ALL = 'ALL'
@@ -100,6 +101,15 @@ def classify(record, owner, player):
     return UNKNOWN, 'Owner IDs, platform, or base type give conflicting or ambiguous evidence.'
 
 
+def save_player(save):
+    return current_player(fields(value) for _, value in iter_base_records(save))
+
+
+def export_record(record, player, options):
+    ownership, _ = classify(record, owner_fields(record), player)
+    return options.apply(record, ownership)
+
+
 def galaxy(record):
     address = record.get('GalacticAddress')
     index = record.get('RealityIndex', fields(address).get('RealityIndex'))
@@ -187,7 +197,8 @@ def manifest_text(rows, category, timestamp, source):
     return '\n'.join(lines) + '\n'
 
 
-def export_bases(save, source, parent, mode, timestamp, folder_name=None, progress=None):
+def export_bases(save, source, parent, mode, timestamp, folder_name=None, progress=None,
+                 ownership_options=OwnershipOptions()):
     """Process every canonical base-list entry in gamesave order."""
     if mode not in (ALL, OTHER):
         raise ReplicationError(f'Unsupported bulk export mode: {mode}')
@@ -204,6 +215,7 @@ def export_bases(save, source, parent, mode, timestamp, folder_name=None, progre
         name = name if isinstance(name, str) else ''
         owner = owner_fields(record)
         ownership, detail = classify(record, owner, player)
+        exported = ownership_options.apply(record, ownership)
         category = ALL if mode == ALL else (ownership if ownership != OWNED else '')
         filename = ''
         status = 'Skipped'
@@ -224,14 +236,14 @@ def export_bases(save, source, parent, mode, timestamp, folder_name=None, progre
                     occupied[category] = set()
                 if not isinstance(record.get('Objects'), list):
                     raise ReplicationError('Base record is missing an Objects array.')
-                filename = write_base(result.folders[category], name, record, occupied[category])
+                filename = write_base(result.folders[category], name, exported, occupied[category])
                 status = 'Exported'
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 status = 'Failed'
                 detail = f'{detail} {exc}'.strip()
         else:
             detail = 'Owned by the current player.'
-        identification = ', '.join(f'{key}={value}' for key, value in owner.items()) or 'Unavailable'
+        identification = ', '.join(f'{key}={value}' for key, value in owner_fields(exported).items()) or 'Unavailable'
         result.rows.append(ExportRow(name, galaxy(record), ownership, identification,
                                      status, filename, detail, category))
     for category, folder in result.folders.items():
