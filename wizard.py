@@ -1,18 +1,23 @@
 """Windows wizard for NMS Base Replicator."""
 from pathlib import Path
 from datetime import datetime
+import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from archive_ui import ArchiveUI
-from bulk_export import ALL, OTHER, default_folder, export_bases, validate_folder_name
+from base_file_ui import inspect_file, strip_folder
+from base_files import OwnershipOptions
+from bulk_export import (ALL, OTHER, default_folder, export_bases, export_record, save_player,
+                         validate_folder_name)
+from preferences import GAMESAVES, REMEMBER_FOLDERS, Preferences
 from replicator import (OutputExistsError, ReplicationError, find_bases, get_at, load_json,
                         parse_nmsbase, replicate, serialize_json, write_outputs)
 
 
 WORKFLOWS = (
     "One gamesave JSON",
-    "Two gamesave JSON files",
+    "Two gamesave JSON files – For use with one moved reference object",
     "Source .nmsbase and destination gamesave JSON",
 )
 
@@ -29,7 +34,16 @@ class Wizard:
         self.destination = tk.StringVar()
         self.last_load_directory = None
         self.browsed_paths = {}
+        self.exclude_ownership = tk.BooleanVar(value=False)
+        self.keep_own = tk.BooleanVar(value=False)
+        self.remove_others = tk.BooleanVar(value=False)
+        self.preferences = Preferences(root)
         self.archive = ArchiveUI(self)
+        menu = tk.Menu(root)
+        file_menu = tk.Menu(menu, tearoff=False)
+        file_menu.add_command(label="Preferences", command=lambda: self.preferences.show(self.archive.refresh_folders))
+        menu.add_cascade(label="File", menu=file_menu)
+        root.configure(menu=menu)
         self.show_workflow()
 
     def page(self, title, description):
@@ -55,7 +69,52 @@ class Wizard:
             anchor="w", pady=(16, 0))
         ttk.Button(self.body, text="Bulk Base Export", command=self.show_bulk_export).pack(
             anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Inspect or Repair Base File", command=lambda: inspect_file(self)).pack(
+            anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Strip Ownership from Base Exports", command=lambda: strip_folder(self)).pack(
+            anchor="w", pady=(8, 0))
         self.navigation(None, "Next", self.show_files)
+
+    def ownership_controls(self):
+        panel = ttk.Frame(self.body)
+        panel.pack(fill="x", pady=(8, 0))
+        keep = ttk.Checkbutton(panel, text="Keep my ownership information in my exported bases",
+                               variable=self.keep_own)
+        others = ttk.Checkbutton(panel, text="Remove other players’ ownership information",
+                                 variable=self.remove_others)
+
+        def update():
+            state = "!disabled" if self.exclude_ownership.get() else "disabled"
+            keep.state([state])
+            others.state([state])
+
+        ttk.Checkbutton(panel, text="Exclude Bases Ownership Information from Export",
+                        variable=self.exclude_ownership, command=update).pack(anchor="w")
+        for button in (keep, others):
+            button.pack(anchor="w", padx=(20, 0))
+        update()
+
+    def ownership_options(self):
+        return OwnershipOptions(self.exclude_ownership.get(), self.keep_own.get(), self.remove_others.get())
+
+    def folder_buttons(self, paths):
+        folders = tuple(dict.fromkeys(paths))
+        for folder in folders:
+            label = "Open destination folder in File Explorer"
+            if len(folders) > 1:
+                label += f" ({folder.name})"
+            ttk.Button(self.body, text=label, command=lambda path=folder: self.open_folder(path)).pack(
+                anchor="w", pady=(5, 0))
+
+    def open_folder(self, folder):
+        try:
+            os.startfile(str(folder.resolve()))
+        except (OSError, AttributeError) as exc:
+            messagebox.showerror("Could not open destination folder", str(exc), parent=self.root)
+
+    def initial_gamesave_folder(self):
+        folder = self.preferences.folder(GAMESAVES)
+        return folder if folder and Path(folder).is_dir() else None
 
     def file_row(self, label, variable, extension):
         ttk.Label(self.body, text=label).pack(anchor="w", pady=(8, 3))
@@ -64,11 +123,15 @@ class Wizard:
         ttk.Entry(row, textvariable=variable).pack(side="left", fill="x", expand=True)
 
         def browse():
-            path = filedialog.askopenfilename(parent=self.root, filetypes=[(label, f"*{extension}")])
+            initial = self.initial_gamesave_folder() if extension == ".json" else self.last_load_directory
+            path = filedialog.askopenfilename(parent=self.root, filetypes=[(label, f"*{extension}")],
+                                               initialdir=initial)
             if path:
                 variable.set(path)
                 self.last_load_directory = Path(path).parent
-                self.browsed_paths[str(variable)] = Path(path)
+                self.browsed_paths[str(variable)] = Path(path).resolve()
+                if extension == ".json":
+                    self.preferences.remember(GAMESAVES, Path(path).parent)
 
         ttk.Button(row, text="Browse…", command=browse).pack(side="right", padx=(8, 0))
 
@@ -76,6 +139,8 @@ class Wizard:
         if self.browsed_paths.get(str(variable)) != path:
             self.last_load_directory = path.parent
             self.browsed_paths[str(variable)] = path
+            if path.suffix.casefold() == ".json":
+                self.preferences.remember(GAMESAVES, path.parent)
 
     def show_bulk_export(self):
         self.page("Bulk Base Export", "Choose a full NMSE gamesave JSON export.")
@@ -84,6 +149,7 @@ class Wizard:
         ttk.Button(self.body, text="Back", command=self.show_workflow).pack(side="bottom", anchor="w")
 
     def bulk_export_buttons(self, command):
+        self.ownership_controls()
         row = ttk.Frame(self.body)
         row.pack(fill="x", pady=(12, 0))
         for mode, label in ((ALL, "Export All Bases as .nmsbase"),
@@ -104,7 +170,10 @@ class Wizard:
 
     def run_bulk_export(self, save, source, mode, back):
         timestamp = datetime.now().strftime("%Y-%m-%d_%H%M")
-        initial = next(path for path in (self.last_load_directory, source.parent,
+        remembered = self.preferences.values[REMEMBER_FOLDERS]
+        preset = self.initial_gamesave_folder()
+        initial = next(path for path in (self.last_load_directory if remembered else None,
+                                        Path(preset) if preset else None, source.parent,
                                         Path.home() / "Documents", Path.home(), Path.cwd())
                        if path is not None and path.is_dir())
         parent = filedialog.askdirectory(parent=self.root, initialdir=str(initial), mustexist=True,
@@ -136,7 +205,8 @@ class Wizard:
         self.root.configure(cursor="watch")
         self.root.update_idletasks()
         try:
-            result = export_bases(save, source, Path(parent), mode, timestamp, name, update)
+            result = export_bases(save, source, Path(parent), mode, timestamp, name, update,
+                                  self.ownership_options())
         finally:
             self.root.configure(cursor="")
         counts = result.counts
@@ -150,6 +220,7 @@ class Wizard:
         if not result.folders:
             lines.append("No export folders were created.")
         ttk.Label(self.body, text="\n".join(lines), wraplength=630, justify="left").pack(anchor="w")
+        self.folder_buttons(list(result.folders.values()) or [Path(parent)])
         self.navigation(back, "Start again", self.restart)
 
     def show_files(self):
@@ -183,9 +254,9 @@ class Wizard:
                 raise ReplicationError("The gamesave must contain two distinct bases.")
             if mode == 2:
                 self.source_record = parse_nmsbase(self.source_data)
-            self.remember_loaded_path(self.destination, self.destination_path)
             if mode:
                 self.remember_loaded_path(self.source, self.source_path)
+            self.remember_loaded_path(self.destination, self.destination_path)
             self.show_bases()
         except (OSError, ValueError) as exc:
             messagebox.showerror("Could not load inputs", str(exc), parent=self.root)
@@ -232,6 +303,7 @@ class Wizard:
                    f"Destination address: {self.target.address}\n\n"
                    "Two new files will be created: a full gamesave and a replacement base export.")
         ttk.Label(self.body, text=summary, wraplength=630, justify="left").pack(anchor="w")
+        self.ownership_controls()
         self.navigation(self.show_bases, "Choose output and export", self.export)
 
     def export(self):
@@ -242,7 +314,7 @@ class Wizard:
                 return
 
     def try_export(self, previous):
-        start = {'initialdir': str(previous.parent)} if previous else {}
+        start = {'initialdir': str(previous.parent) if previous else self.initial_gamesave_folder()}
         path = filedialog.asksaveasfilename(
             parent=self.root, title="Name the new gamesave and base export",
             defaultextension=".json", filetypes=[("Gamesave JSON", "*.json")],
@@ -259,6 +331,9 @@ class Wizard:
             self.root.configure(cursor="watch")
             self.root.update_idletasks()
             save, base, _ = replicate(self.destination_save, self.target.path, self.source_record)
+            options = self.ownership_options()
+            if options.enabled:
+                base = export_record(base, save_player(self.destination_save), options)
             write_outputs({json_path: serialize_json(save), base_path: serialize_json(base)})
         except OutputExistsError as exc:
             self.root.configure(cursor="")
@@ -276,7 +351,9 @@ class Wizard:
         finally:
             self.root.configure(cursor="")
         self.page("Export complete", "Your replicated gamesave and replacement base are ready.")
+        self.preferences.remember(GAMESAVES, json_path.parent)
         ttk.Label(self.body, text=f"{json_path}\n{base_path}", wraplength=630).pack(anchor="w")
+        self.folder_buttons([json_path.parent])
         self.navigation(None, "Start again", self.restart)
 
     def restart(self):

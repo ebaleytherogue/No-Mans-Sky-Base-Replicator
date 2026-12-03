@@ -1,0 +1,130 @@
+"""Persist and edit the wizard's folder and window preferences."""
+import os
+from pathlib import Path
+import re
+import sys
+from tempfile import NamedTemporaryFile
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from replicator import ReplicationError, load_json, serialize_json
+
+
+GAMESAVES = 'Gamesave files location'
+FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES)
+REMEMBER_FOLDERS = 'remember_browsed_locations'
+REMEMBER_WINDOW = 'remember_window_location'
+
+
+class Preferences:
+    def __init__(self, root, path=None):
+        self.root = root
+        self.path = path or (Path(os.environ.get('LOCALAPPDATA', Path.home()))
+                             / 'NMS Base Replicator' / 'folders.json')
+        app = Path(sys.executable) if getattr(sys, 'frozen', False) else Path(__file__)
+        self.defaults = {
+            'Archived_Bases': str(Path.home() / 'Documents' / 'Archived_Bases'),
+            'Shelved_Bases': str(Path.home() / 'Documents' / 'Shelved_Bases'),
+            'Placeholder_Bases': str(app.resolve().parent / 'Placeholder_Bases'),
+            GAMESAVES: '',
+            REMEMBER_FOLDERS: True,
+            REMEMBER_WINDOW: False,
+        }
+        try:
+            values = load_json(self.path) if self.path.exists() else {}
+        except ReplicationError:
+            values = {}
+        self.values = self.defaults.copy()
+        if isinstance(values, dict):
+            for key, default in self.defaults.items():
+                if type(values.get(key)) is type(default):
+                    self.values[key] = values[key]
+            if isinstance(values.get('window_position'), str):
+                self.values['window_position'] = values['window_position']
+        self.last_position = self.values.get('window_position')
+        self.restore_position()
+        root.bind('<Configure>', self.track_position, add='+')
+        root.protocol('WM_DELETE_WINDOW', self.close)
+
+    def folder(self, key):
+        return self.values[key] or self.defaults[key]
+
+    def update(self, changes):
+        values = {**self.values, **changes}
+        temporary = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=self.path.parent, delete=False) as handle:
+                temporary = Path(handle.name)
+                handle.write(serialize_json(values))
+            temporary.replace(self.path)
+        except OSError as exc:
+            messagebox.showerror('Preferences could not be saved', str(exc), parent=self.root)
+            return False
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        self.values = values
+        return True
+
+    def remember(self, key, path):
+        if self.values[REMEMBER_FOLDERS] and self.values[key] != str(path):
+            self.update({key: str(path)})
+
+    def restore_position(self):
+        position = self.values.get('window_position', '')
+        match = re.fullmatch(r'([+-]\d+)([+-]\d+)', position)
+        if self.values[REMEMBER_WINDOW] and match:
+            x, y = map(int, match.groups())
+            if (abs(x) < self.root.winfo_vrootwidth()
+                    and abs(y) < self.root.winfo_vrootheight()):
+                self.root.geometry(position)
+
+    def track_position(self, event=None):
+        if (self.values[REMEMBER_WINDOW] and (event is None or event.widget == self.root)
+                and self.root.state() == 'normal'):
+            position = re.search(r'[+-]\d+[+-]\d+$', self.root.geometry())
+            if position:
+                self.last_position = position.group()
+
+    def close(self):
+        self.track_position()
+        if self.values[REMEMBER_WINDOW] and self.last_position:
+            self.update({'window_position': self.last_position})
+        self.root.destroy()
+
+    def show(self, on_save):
+        dialog = tk.Toplevel(self.root)
+        dialog.title('Preferences')
+        dialog.transient(self.root)
+        panel = ttk.Frame(dialog, padding=16)
+        panel.pack(fill='both', expand=True)
+        folders = {}
+
+        def browse(variable):
+            path = filedialog.askdirectory(parent=dialog, initialdir=variable.get() or None)
+            if path:
+                variable.set(path)
+
+        for key in FOLDERS:
+            variable = folders[key] = tk.StringVar(value=self.folder(key))
+            ttk.Label(panel, text=key).pack(anchor='w')
+            row = ttk.Frame(panel)
+            row.pack(fill='x', pady=(0, 8))
+            ttk.Entry(row, width=60, textvariable=variable).pack(side='left', fill='x', expand=True)
+            ttk.Button(row, text='Browse…', command=lambda var=variable: browse(var)).pack(side='right', padx=8)
+        remember_folders = tk.BooleanVar(value=self.values[REMEMBER_FOLDERS])
+        remember_window = tk.BooleanVar(value=self.values[REMEMBER_WINDOW])
+        ttk.Checkbutton(panel, text='Remember browsed locations', variable=remember_folders).pack(anchor='w')
+        ttk.Checkbutton(panel, text='Remember window location', variable=remember_window).pack(anchor='w')
+
+        def save():
+            changes = {key: variable.get().strip() for key, variable in folders.items()}
+            changes.update({REMEMBER_FOLDERS: remember_folders.get(), REMEMBER_WINDOW: remember_window.get()})
+            if self.update(changes):
+                on_save()
+                dialog.destroy()
+
+        ttk.Button(panel, text='Save', command=save).pack(side='right', pady=(12, 0))
+        ttk.Button(panel, text='Cancel', command=dialog.destroy).pack(side='right', padx=8, pady=(12, 0))
+        dialog.grab_set()

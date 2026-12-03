@@ -5,7 +5,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from archive import store_bases
+from base_files import OwnershipOptions
 from bulk_export import ALL, MANIFEST, OTHER, OWNED, UNKNOWN, export_bases
+from preferences import REMEMBER_FOLDERS
 from replicator import find_bases, load_json
 from wizard import Wizard
 
@@ -37,6 +39,13 @@ class BulkExportTests(unittest.TestCase):
     def export(self, mode=ALL, save=None, **kwargs):
         return export_bases(self.save if save is None else save, self.source,
                             self.folder, mode, STAMP, **kwargs)
+
+    def wizard(self, directory):
+        return SimpleNamespace(root=Mock(), body=Mock(), browsed_paths={}, last_load_directory=directory,
+                               preferences=SimpleNamespace(values={REMEMBER_FOLDERS: True}),
+                               initial_gamesave_folder=Mock(return_value=None), page=Mock(), navigation=Mock(),
+                               restart=Mock(), folder_buttons=Mock(),
+                               ownership_options=Mock(return_value=OwnershipOptions()))
 
     def test_all_records_in_order_and_legacy_archive_bytes(self):
         freighter = record('Freighter', 'me', 'local-me', 'FreighterBase')
@@ -108,7 +117,7 @@ class BulkExportTests(unittest.TestCase):
             self.assertIn(expected, content)
 
     def test_wizard_cancel_parent_and_folder_name(self):
-        wizard = SimpleNamespace(root=Mock(), last_load_directory=self.folder)
+        wizard = self.wizard(self.folder)
         for parent in ('', str(self.folder)):
             with (patch('wizard.filedialog.askdirectory', return_value=parent) as browser,
                   patch('wizard.simpledialog.askstring', return_value=None),
@@ -119,7 +128,7 @@ class BulkExportTests(unittest.TestCase):
             self.assertEqual(list(self.folder.iterdir()), [])
 
     def test_nmsbase_selection_sets_shared_destination_start(self):
-        wizard = SimpleNamespace(root=Mock(), body=Mock(), browsed_paths={}, last_load_directory=None)
+        wizard = self.wizard(None)
         file = self.folder / 'template.nmsbase'
         variable = Mock()
         with (patch('wizard.ttk.Label'), patch('wizard.ttk.Frame'), patch('wizard.ttk.Entry'),
@@ -134,12 +143,31 @@ class BulkExportTests(unittest.TestCase):
         self.assertEqual(browser.call_args.kwargs['initialdir'], str(self.folder))
 
     def test_wizard_exports_loaded_save_even_with_filtered_selection(self):
-        wizard = SimpleNamespace(root=Mock(), last_load_directory=self.folder / 'missing',
-                                 body=Mock(), page=Mock(), navigation=Mock(), restart=Mock(),
-                                 bases=[self.owned], selected={0})
+        wizard = self.wizard(self.folder / 'missing')
+        wizard.bases, wizard.selected = [self.owned], {0}
         with (patch('wizard.filedialog.askdirectory', return_value=str(self.folder)) as browser,
               patch('wizard.simpledialog.askstring', return_value='Filtered test'),
               patch('wizard.ttk.Label')):
             Wizard.run_bulk_export(wizard, self.save, self.source, ALL, Mock())
         self.assertEqual(browser.call_args.kwargs['initialdir'], str(self.folder))
         self.assertEqual(len(list((self.folder / 'Filtered test').glob('*.nmsbase'))), 3)
+        wizard.folder_buttons.assert_called_once_with([self.folder / 'Filtered test'])
+
+    def test_ownership_policies_preserve_routing_and_redact_manifest(self):
+        for options, expected in (
+            (OwnershipOptions(), {'Home', 'Neighbor', 'Unnamed owner'}),
+            (OwnershipOptions(True), set()),
+            (OwnershipOptions(True, keep_own=True), {'Home'}),
+            (OwnershipOptions(True, remove_others=True), {'Home', 'Unnamed owner'}),
+            (OwnershipOptions(True, keep_own=True, remove_others=True), {'Home'}),
+        ):
+            with self.subTest(options=options):
+                result = self.export(ownership_options=options)
+                self.assertEqual(result.counts['Exported'], 3)
+                records = {path.stem for path in result.folders[ALL].glob('*.nmsbase')
+                           if 'Owner' in load_json(path)}
+                self.assertEqual(records, expected)
+                manifest = result.manifests[0].read_text(encoding='utf-8')
+                self.assertEqual('UID=them' in manifest, 'Neighbor' in expected)
+        result = self.export(OTHER, ownership_options=OwnershipOptions(True))
+        self.assertEqual(set(result.folders), {OTHER, UNKNOWN})
