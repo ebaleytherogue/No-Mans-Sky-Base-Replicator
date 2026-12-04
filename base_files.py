@@ -75,8 +75,9 @@ def _unique_keys(pairs):
     return result
 
 
-def decode_base(data):
-    record = json.loads(data.decode('utf-8-sig'), object_pairs_hook=_unique_keys)
+def decode_base(data, *, parse_constant=None):
+    record = json.loads(data.decode('utf-8-sig'), object_pairs_hook=_unique_keys,
+                        parse_constant=parse_constant)
     if not isinstance(record, dict) or not isinstance(record.get('Objects'), list):
         raise ReplicationError('Expected a raw JSON base record with an Objects array.')
     if {'PlayerStateData', 'PersistentPlayerBases', 'BaseContext', 'ExpeditionContext'} & record.keys():

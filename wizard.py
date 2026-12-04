@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from archive_ui import ArchiveUI
-from base_file_ui import inspect_file, strip_folder
+from base_file_ui import gamesave_base_report, inspect_file, ownership_report, strip_folder
 from base_files import OwnershipOptions
 from bulk_export import (ALL, OTHER, default_folder, export_bases, export_record, save_player,
                          validate_folder_name)
@@ -72,6 +72,10 @@ class Wizard:
         ttk.Button(self.body, text="Inspect or Repair Base File", command=lambda: inspect_file(self)).pack(
             anchor="w", pady=(8, 0))
         ttk.Button(self.body, text="Strip Ownership from Base Exports", command=lambda: strip_folder(self)).pack(
+            anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Base Ownership Report Generator", command=lambda: ownership_report(self)).pack(
+            anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Gamesave Base Report Generator", command=lambda: gamesave_base_report(self)).pack(
             anchor="w", pady=(8, 0))
         self.navigation(None, "Next", self.show_files)
 

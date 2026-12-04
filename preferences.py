@@ -11,6 +11,7 @@ from replicator import ReplicationError, load_json, serialize_json
 
 
 GAMESAVES = 'Gamesave files location'
+OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
 FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
@@ -27,6 +28,7 @@ class Preferences:
             'Shelved_Bases': str(Path.home() / 'Documents' / 'Shelved_Bases'),
             'Placeholder_Bases': str(app.resolve().parent / 'Placeholder_Bases'),
             GAMESAVES: '',
+            OWNERSHIP_REPORT_FOLDER: '',
             REMEMBER_FOLDERS: True,
             REMEMBER_WINDOW: False,
         }
