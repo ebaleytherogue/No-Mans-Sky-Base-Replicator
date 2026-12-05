@@ -1,10 +1,15 @@
-"""Wizard pages for inspecting, repairing, and stripping base exports."""
+"""Wizard pages for inspecting, repairing, stripping, and cataloging base exports."""
+from datetime import datetime
+import os
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from base_files import (BASE_TYPES, TYPE_WARNING, base_files_in, current_type, inspect_base,
                         repair_copy, strip_file, type_diagnostic)
+from gamesave_base_report import generate_reports
+from ownership_report import generate_ownership_report
+from preferences import GAMESAVES, OWNERSHIP_REPORT_FOLDER
 
 
 def type_editor(parent, record):
@@ -129,3 +134,80 @@ def strip_folder(wizard):
         wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: strip_folder(wizard))
 
     wizard.navigation(wizard.show_workflow, 'Choose folder', run)
+
+
+def ownership_report(wizard):
+    initial = wizard.preferences.folder(OWNERSHIP_REPORT_FOLDER)
+    choice = filedialog.askdirectory(
+        parent=wizard.root, title='Choose a folder of base exports to catalog', mustexist=True,
+        initialdir=initial if initial and Path(initial).is_dir() else None)
+    if not choice:
+        return
+    folder = Path(choice)
+    wizard.preferences.remember(OWNERSHIP_REPORT_FOLDER, folder)
+    try:
+        output, count, issues = generate_ownership_report(folder, datetime.now())
+    except (OSError, ValueError) as exc:
+        messagebox.showerror('Could not create ownership report', str(exc), parent=wizard.root)
+        return
+
+    def open_csv():
+        try:
+            os.startfile(str(output.resolve()))
+        except (OSError, AttributeError) as exc:
+            messagebox.showerror('Could not open CSV', str(exc), parent=wizard.root)
+
+    wizard.page('Base ownership report created', str(output))
+    ttk.Label(wizard.body, text=f'Files cataloged: {count}  |  Rows with issues: {issues}').pack(anchor='w')
+    ttk.Button(wizard.body, text='Open CSV', command=open_csv).pack(anchor='w', pady=(8, 0))
+    wizard.folder_buttons([folder])
+    wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: ownership_report(wizard))
+
+
+def gamesave_base_report(wizard):
+    initial = wizard.preferences.folder(GAMESAVES)
+    choice = filedialog.askopenfilename(
+        parent=wizard.root, title='Choose a gamesave JSON export',
+        filetypes=[('Gamesave JSON', '*.json')],
+        initialdir=initial if initial and Path(initial).is_dir() else None)
+    if not choice:
+        return
+    source = Path(choice)
+    if source.suffix.casefold() != '.json':
+        messagebox.showerror('Choose a gamesave JSON', 'Use a .json file.', parent=wizard.root)
+        return
+    wizard.preferences.remember(GAMESAVES, source.parent)
+    wizard.page('Generating gamesave base report', 'Reading the selected gamesave. The source file will not be changed.')
+    progress = ttk.Label(wizard.body, text='Reading gamesave JSON…')
+    progress.pack(anchor='w')
+
+    def status(message):
+        progress.configure(text=message)
+        wizard.root.configure(cursor='watch')
+        wizard.root.update_idletasks()
+
+    try:
+        wizard.root.configure(cursor='watch')
+        csv_path, summary_path, row_count, filtered_count, repeated_groups = generate_reports(source, status)
+    except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
+        messagebox.showerror('Could not create gamesave base report', str(exc), parent=wizard.root)
+        return
+    finally:
+        wizard.root.configure(cursor='')
+
+    def open_file(path, label):
+        try:
+            os.startfile(str(path.resolve()))
+        except (OSError, AttributeError) as exc:
+            messagebox.showerror(f'Could not open {label}', str(exc), parent=wizard.root)
+
+    wizard.page('Gamesave base report created',
+                f'Report rows: {row_count}  |  Filtered records: {filtered_count}  |  '
+                f'Repeated base-name groups: {repeated_groups}')
+    ttk.Label(wizard.body, text=f'{csv_path}\n{summary_path}', wraplength=630).pack(anchor='w')
+    ttk.Button(wizard.body, text='Open CSV', command=lambda: open_file(csv_path, 'CSV')).pack(
+        anchor='w', pady=(8, 0))
+    ttk.Button(wizard.body, text='Open summary', command=lambda: open_file(summary_path, 'summary')).pack(
+        anchor='w', pady=(5, 0))
+    wizard.folder_buttons([source.parent])
+    wizard.navigation(wizard.show_workflow, 'Generate another report', lambda: gamesave_base_report(wizard))

@@ -110,19 +110,28 @@ def export_record(record, player, options):
     return options.apply(record, ownership)
 
 
-def galaxy(record):
-    address = record.get('GalacticAddress')
-    index = record.get('RealityIndex', fields(address).get('RealityIndex'))
-    if type(index) is int and 0 <= index <= 255:
-        return f'RealityIndex {index}'
+def packed_galactic_address(address):
     if isinstance(address, str) and re.fullmatch(r'0[xX][0-9a-fA-F]{1,14}', address):
         address = int(address, 16)
     elif isinstance(address, str) and re.fullmatch(r'[0-9]{1,17}', address):
         address = int(address)
     if type(address) is int and 0 <= address < 1 << 56:
-        # In a packed universal address, bits 32 through 39 store RealityIndex.
-        return f'RealityIndex {(address >> 32) & 0xff}'
-    return 'Unavailable'
+        return address
+    return None
+
+
+def galaxy_index(record):
+    address = record.get('GalacticAddress')
+    index = record.get('RealityIndex', fields(address).get('RealityIndex'))
+    if type(index) is int and 0 <= index <= 255:
+        return index
+    packed = packed_galactic_address(address)
+    return (packed >> 32) & 0xff if packed is not None else None
+
+
+def galaxy(record):
+    index = galaxy_index(record)
+    return f'RealityIndex {index}' if index is not None else 'Unavailable'
 
 
 def default_folder(category, timestamp):
