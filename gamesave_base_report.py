@@ -1202,12 +1202,11 @@ def write_summary(rows, filtered_rows=None):
 
 
 
-def generate_reports(input_path, status=lambda message: None, now=None):
-    """Generate the detailed CSV and summary text beside the selected gamesave."""
+def generate_reports(input_path, status=lambda message: None, now=None, output_dir=None):
+    """Generate the detailed CSV and Markdown summary in the selected output folder."""
     input_path = Path(input_path)
-    output_dir = input_path.parent
-    if not output_dir.is_dir():
-        raise FileNotFoundError(f"Gamesave folder does not exist: {output_dir}")
+    output_dir = Path(output_dir) if output_dir is not None else input_path.parent
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     status('Reading gamesave JSON.')
     data = load_json_with_backslash_fix(input_path)
@@ -1248,17 +1247,18 @@ def generate_reports(input_path, status=lambda message: None, now=None):
     timestamp = (now or datetime.now()).strftime('%Y-%m-%d_%H%M')
     safe_stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', input_path.stem).strip(' .') or 'Gamesave'
     safe_stem = safe_stem[:120]
-    base_stem = f'My_Bases_Detail_{safe_stem}_{timestamp}'
+    detail_stem = f'My_Bases_Detail_{safe_stem}_{timestamp}'
+    summary_stem = f'My_Bases_Summary_{safe_stem}_{timestamp}'
     suffix = 0
     while True:
         collision_suffix = '' if suffix == 0 else f'_{suffix}'
-        main_csv = output_dir / f'{base_stem}{collision_suffix}.csv'
-        summary_txt = output_dir / f'{base_stem}{collision_suffix}.txt'
+        main_csv = output_dir / f'{detail_stem}{collision_suffix}.csv'
+        summary_md = output_dir / f'{summary_stem}{collision_suffix}.md'
         try:
-            write_outputs({main_csv: csv_data, summary_txt: summary_data})
+            write_outputs({main_csv: csv_data, summary_md: summary_data})
         except OutputExistsError:
             suffix += 1
             continue
         break
 
-    return main_csv, summary_txt, len(rows), len(filtered_rows), repeated_groups
+    return main_csv, summary_md, len(rows), len(filtered_rows), repeated_groups

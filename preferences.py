@@ -11,10 +11,20 @@ from replicator import ReplicationError, load_json, serialize_json
 
 
 GAMESAVES = 'Gamesave files location'
+GAMESAVE_REPORTS = 'Gamesave Base Report output folder'
 OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
-FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES)
+FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
+           GAMESAVE_REPORTS)
+PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER,)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
+
+
+def normalize_folder_path(value):
+    """Return a nonempty folder path using the current platform's separators."""
+    if value in (None, ''):
+        return ''
+    return os.path.normpath(os.fspath(value).strip())
 
 
 class Preferences:
@@ -28,6 +38,7 @@ class Preferences:
             'Shelved_Bases': str(Path.home() / 'Documents' / 'Shelved_Bases'),
             'Placeholder_Bases': str(app.resolve().parent / 'Placeholder_Bases'),
             GAMESAVES: '',
+            GAMESAVE_REPORTS: '',
             OWNERSHIP_REPORT_FOLDER: '',
             REMEMBER_FOLDERS: True,
             REMEMBER_WINDOW: False,
@@ -43,16 +54,34 @@ class Preferences:
                     self.values[key] = values[key]
             if isinstance(values.get('window_position'), str):
                 self.values['window_position'] = values['window_position']
+        for key in PATH_PREFERENCES:
+            self.values[key] = normalize_folder_path(self.values.get(key, ''))
+
+        # The previous report-folder default pointed into Documents. Treat that
+        # automatically supplied value as unset so it cannot keep redirecting
+        # reports there after upgrading.
+        old_report_default = normalize_folder_path(
+            Path.home() / 'Documents' / 'Gamesave_Base_Reports')
+        if self.values[GAMESAVE_REPORTS].casefold() == old_report_default.casefold():
+            self.values[GAMESAVE_REPORTS] = self.values[GAMESAVES]
         self.last_position = self.values.get('window_position')
         self.restore_position()
         root.bind('<Configure>', self.track_position, add='+')
         root.protocol('WM_DELETE_WINDOW', self.close)
 
     def folder(self, key):
-        return self.values[key] or self.defaults[key]
+        value = normalize_folder_path(self.values[key])
+        if value:
+            return value
+        if key == GAMESAVE_REPORTS:
+            return normalize_folder_path(self.values[GAMESAVES])
+        return normalize_folder_path(self.defaults[key])
 
     def update(self, changes):
         values = {**self.values, **changes}
+        for key in PATH_PREFERENCES:
+            if key in values:
+                values[key] = normalize_folder_path(values[key])
         temporary = None
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -70,8 +99,9 @@ class Preferences:
         return True
 
     def remember(self, key, path):
-        if self.values[REMEMBER_FOLDERS] and self.values[key] != str(path):
-            self.update({key: str(path)})
+        normalized = normalize_folder_path(path)
+        if self.values[REMEMBER_FOLDERS] and self.values[key] != normalized:
+            self.update({key: normalized})
 
     def restore_position(self):
         position = self.values.get('window_position', '')
@@ -106,7 +136,7 @@ class Preferences:
         def browse(variable):
             path = filedialog.askdirectory(parent=dialog, initialdir=variable.get() or None)
             if path:
-                variable.set(path)
+                variable.set(normalize_folder_path(path))
 
         for key in FOLDERS:
             variable = folders[key] = tk.StringVar(value=self.folder(key))
@@ -121,7 +151,7 @@ class Preferences:
         ttk.Checkbutton(panel, text='Remember window location', variable=remember_window).pack(anchor='w')
 
         def save():
-            changes = {key: variable.get().strip() for key, variable in folders.items()}
+            changes = {key: normalize_folder_path(variable.get()) for key, variable in folders.items()}
             changes.update({REMEMBER_FOLDERS: remember_folders.get(), REMEMBER_WINDOW: remember_window.get()})
             if self.update(changes):
                 on_save()

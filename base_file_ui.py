@@ -9,7 +9,7 @@ from base_files import (BASE_TYPES, TYPE_WARNING, base_files_in, current_type, i
                         repair_copy, strip_file, type_diagnostic)
 from gamesave_base_report import generate_reports
 from ownership_report import generate_ownership_report
-from preferences import GAMESAVES, OWNERSHIP_REPORT_FOLDER
+from preferences import GAMESAVES, GAMESAVE_REPORTS, OWNERSHIP_REPORT_FOLDER
 
 
 def type_editor(parent, record):
@@ -188,7 +188,9 @@ def gamesave_base_report(wizard):
 
     try:
         wizard.root.configure(cursor='watch')
-        csv_path, summary_path, row_count, filtered_count, repeated_groups = generate_reports(source, status)
+        output_folder = wizard.preferences.folder(GAMESAVE_REPORTS) or source.parent
+        csv_path, summary_path, row_count, filtered_count, repeated_groups = generate_reports(
+            source, status, output_dir=output_folder)
     except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
         messagebox.showerror('Could not create gamesave base report', str(exc), parent=wizard.root)
         return
@@ -209,5 +211,5 @@ def gamesave_base_report(wizard):
         anchor='w', pady=(8, 0))
     ttk.Button(wizard.body, text='Open summary', command=lambda: open_file(summary_path, 'summary')).pack(
         anchor='w', pady=(5, 0))
-    wizard.folder_buttons([source.parent])
+    wizard.folder_buttons([csv_path.parent])
     wizard.navigation(wizard.show_workflow, 'Generate another report', lambda: gamesave_base_report(wizard))

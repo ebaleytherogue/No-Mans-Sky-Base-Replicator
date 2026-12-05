@@ -41,7 +41,7 @@ The report uses UTF-8 CSV with a byte order mark. CSV has no column types, and q
 
 ### Gamesave base report
 
-On **Choose a workflow**, select **Gamesave Base Report Generator** and choose an NMSE gamesave JSON export. It reads the selected file without changing it and writes a detailed `My_Bases_Detail_[gamesave filename]_[YYYY-MM-DD_HHMM].csv` plus a matching `.txt` summary beside the gamesave. If a name already exists, a numbered suffix prevents overwriting. The completion page offers both reports and the folder.
+On **Choose a workflow**, select **Gamesave Base Report Generator** and choose an NMSE gamesave JSON export. It reads the selected file without changing it and writes `My_Bases_Detail_[gamesave filename]_[YYYY-MM-DD_HHMM].csv` and `My_Bases_Summary_[gamesave filename]_[YYYY-MM-DD_HHMM].md` to the **Gamesave Base Report output folder** set in **File → Preferences**. When no report folder has been chosen, it defaults to the configured gamesave files location; if none is configured, it uses the selected gamesave's folder. The report output folder is created when needed. If either filename already exists, the same numbered suffix is added to both files to keep the report pair matched. The completion page offers both reports and the output folder.
 
 The CSV and summary carry forward the Base Reports analysis: player-facing bases from `BaseContext`, base-name sorting, ownership-aware filtering, part counts, base type and biome, raw and decoded galactic location, portal glyphs, matching teleporter details, planetary coordinates, timestamps, duplicate-name findings, and coverage checks. Teleporter records are supplemental; the base list is taken from the authoritative player-facing section. Owner UID, LID, username, platform, and timestamp are included as text. The summary is Markdown-formatted plain text and reports the number of rows, part totals, galaxy and type distribution, filtered records, and items to review.
 
@@ -53,7 +53,7 @@ The inspector displays the current type and offers **Modify Base Type** with alt
 
 ### File preferences
 
-Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, and gamesave JSON files. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
+Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, gamesave JSON files, and the **Gamesave Base Report output folder**. The report output folder remains the destination for generated reports until you change it in Preferences. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
 
 ## Prepare your exports
 
