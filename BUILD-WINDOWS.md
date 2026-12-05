@@ -33,8 +33,9 @@ If `.venv` points to a removed Python installation or the build reports the wron
 From the repository root, set the execution policy for the current PowerShell session before running the build. Run both commands in the same window and substitute your release version. The policy expires when you close the session.
 
 ```powershell
+Set-Location -LiteralPath 'G:\Code_Repositories\No-Mans-Sky-Base-Replicator'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\build-windows.ps1 -Version v1.2.3
+.\build-windows.ps1 -Version vx.x.x
 ```
 
 The script uses `.venv\Scripts\python.exe` without activation. To use another prepared Windows x64 environment, pass `-Python 'C:\path\to\python.exe'`.
