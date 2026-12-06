@@ -17,7 +17,7 @@ from replicator import (OutputExistsError, ReplicationError, find_bases, get_at,
 
 WORKFLOWS = (
     "One gamesave JSON",
-    "Two gamesave JSON files – For use with one moved reference object",
+    "Two gamesave JSON files",
     "Source .nmsbase and destination gamesave JSON",
 )
 

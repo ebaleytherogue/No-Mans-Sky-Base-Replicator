@@ -125,7 +125,7 @@ class Preferences:
             self.update({'window_position': self.last_position})
         self.root.destroy()
 
-    def show(self, on_save):
+    def show(self, on_save, on_cancel=None):
         dialog = tk.Toplevel(self.root)
         dialog.title('Preferences')
         dialog.transient(self.root)
@@ -154,9 +154,15 @@ class Preferences:
             changes = {key: normalize_folder_path(variable.get()) for key, variable in folders.items()}
             changes.update({REMEMBER_FOLDERS: remember_folders.get(), REMEMBER_WINDOW: remember_window.get()})
             if self.update(changes):
-                on_save()
                 dialog.destroy()
+                on_save()
+
+        def cancel():
+            dialog.destroy()
+            if on_cancel is not None:
+                on_cancel()
 
         ttk.Button(panel, text='Save', command=save).pack(side='right', pady=(12, 0))
-        ttk.Button(panel, text='Cancel', command=dialog.destroy).pack(side='right', padx=8, pady=(12, 0))
+        ttk.Button(panel, text='Cancel', command=cancel).pack(side='right', padx=8, pady=(12, 0))
+        dialog.protocol('WM_DELETE_WINDOW', cancel)
         dialog.grab_set()

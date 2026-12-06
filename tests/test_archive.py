@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from archive import (Template, discover_templates, read_entry, restore_base, scan_catalog,
+                     template_from_base,
                      store_bases, timestamped_json)
 from replicator import ReplicationError, find_bases, get_at, load_json, serialize_json
 
@@ -37,20 +38,50 @@ class ArchiveTests(TestCase):
     def tearDown(self):
         self.assertEqual(self.source.read_bytes(), self.original_bytes)
 
-    def test_discovery_uses_live_filenames_and_requires_three_valid_templates(self):
+    def test_discovery_accepts_any_number_of_prefix_free_templates_and_skips_invalid_files(self):
         templates = self.directory / 'Placeholder_Bases'
         templates.mkdir()
-        with self.assertRaisesRegex(ReplicationError, 'exactly three'):
-            discover_templates(templates)
-        for number, name in enumerate(('Test_Alpha', 'Test_Beta', 'Test_Gamma'), 1):
-            (templates / f'{number}_{name}.nmsbase').write_bytes(serialize_json(record(name, number)))
-        self.assertEqual([item.label for item in discover_templates(templates)],
-                         ['Test Alpha', 'Test Beta', 'Test Gamma'])
-        changed = (templates / '2_Test_Beta.nmsbase').rename(templates / '2_Renamed.nmsbase')
-        self.assertEqual(discover_templates(templates)[1].label, 'Renamed')
-        changed.write_bytes(b'{"GalacticAddress": 123, "Objects": []}')
-        with self.assertRaisesRegex(ReplicationError, 'Base Computer'):
-            discover_templates(templates)
+        self.assertEqual(discover_templates(templates), [])
+        names = ('zeta.nmsbase', 'Alpha base.NMSBASE', 'Beta.nmsbase', 'Delta.nmsbase')
+        for number, name in enumerate(names, 1):
+            (templates / name).write_bytes(serialize_json(record(name, number)))
+        (templates / 'Invalid.nmsbase').write_bytes(b'{"GalacticAddress": 123, "Objects": []}')
+        errors = []
+        found = discover_templates(templates, errors)
+        self.assertEqual([item.path.name for item in found],
+                         ['Alpha base.NMSBASE', 'Beta.nmsbase', 'Delta.nmsbase', 'zeta.nmsbase'])
+        self.assertEqual([item.label for item in found],
+                         ['Alpha base.NMSBASE', 'Beta.nmsbase', 'Delta.nmsbase', 'zeta.nmsbase'])
+        self.assertEqual(len(errors), 1)
+        self.assertIn('Invalid.nmsbase', errors[0])
+        for name in ('Beta.nmsbase', 'Delta.nmsbase', 'zeta.nmsbase'):
+            (templates / name).unlink()
+        self.assertEqual([item.path.name for item in discover_templates(templates)],
+                         ['Alpha base.NMSBASE'])
+
+    def test_existing_gamesave_base_can_supply_placeholder_construction(self):
+        source = get_at(self.save, self.bases[1].path)
+        template = template_from_base(source, self.bases[1].name)
+        output = timestamped_json(self.directory)
+        targets = [self.bases[0], self.bases[2]]
+        stored = store_bases(self.save, self.source, targets, 'shelve', self.shelf,
+                             output, template)
+        modified = load_json(output)
+        for base in targets:
+            shelved = get_at(modified, base.path)
+            original = get_at(self.save, base.path)
+            self.assertEqual(shelved['Objects'], source['Objects'])
+            for field in ('Name', 'Owner', 'RID', 'GalacticAddress', 'Position', 'Forward'):
+                self.assertEqual(shelved[field], original[field])
+        for path, base in zip(stored, targets):
+            self.assertEqual(read_entry(path).record, get_at(self.save, base.path))
+        self.assertEqual(source, get_at(self.save, self.bases[1].path))
+
+    def test_existing_gamesave_base_placeholder_requires_one_base_computer(self):
+        invalid = deepcopy(get_at(self.save, self.bases[1].path))
+        invalid['Objects'] = [part('^PART_ONLY')]
+        with self.assertRaisesRegex(ReplicationError, 'exactly one Base Computer'):
+            template_from_base(invalid, 'Invalid')
 
     def test_archive_batch_then_restore_complete_record(self):
         output = timestamped_json(self.directory)

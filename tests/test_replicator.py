@@ -9,7 +9,7 @@ from base_files import OwnershipOptions
 from replicator import (OutputExistsError, ReplicationError, find_bases, get_at, load_json, parse_nmsbase,
                         replicate, select_base, serialize_json, write_outputs)
 from main import main
-from wizard import Wizard
+from wizard import WORKFLOWS, Wizard
 
 
 def base(name, address, parts):
@@ -26,6 +26,9 @@ class ReplicatorTests(unittest.TestCase):
 
     def test_discovery_avoids_unrelated_objects(self):
         self.assertEqual([b.name for b in find_bases(self.save)], ['Original', 'Destination'])
+
+    def test_two_gamesave_workflow_label_has_no_reference_object_note(self):
+        self.assertEqual(WORKFLOWS[1], 'Two gamesave JSON files')
 
     def test_same_save_replication_changes_only_target_objects(self):
         original = json.loads(json.dumps(self.save))
