@@ -1,4 +1,4 @@
-# NMS Base Replicator
+# No Man's Sky Base Replicator
 
 See walkthrough video at https://youtu.be/126goAJrKmM 
 
