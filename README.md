@@ -24,8 +24,9 @@ With **Remember browsed locations** enabled, the destination browser can start i
 - With both subordinate boxes clear, all exported base records are stripped.
 - **Keep my ownership information in my exported bases** preserves ownership only on bases the Replicator can identify as yours. It strips bases with uncertain ownership as well as other players’ bases.
 - **Remove other players’ ownership information** on its own strips only records identified as other players’ bases. It preserves ownership on ambiguous records. When both boxes are checked, only confirmed ownership by you is preserved.
+- On the replication workflow, **Replace other players' ownership information with my ownership information** is available when the current player can be identified reliably. It applies only when the destination is confirmed as another player's base, and copies the current player's `Owner` block plus available last-editor and platform fields into the companion `.nmsbase`. This option is mutually exclusive with ownership exclusion.
 
-Bulk export classifies each base using the original gamesave data. The replication gamesave retains the destination slot’s owner, address, position, and orientation under every export setting. Only its `Objects` array is replaced, so visiting the same site loads the new construction.
+On the replication workflow, **Choose bases** displays the source and destination `Owner` blocks, and **Review and export** displays the current-player ownership values used for replacement. Bulk export classifies each base using the original gamesave data. The replication gamesave retains the destination slot's owner, address, position, and orientation under every export setting. Only its `Objects` array is replaced, so visiting the same site loads the new construction.
 
 Use **Strip Ownership from Base Exports** to remove ownership from existing `.nmsbase` files in a selected folder. **Include sub-folders** starts unchecked. Review the folder and file count at the **Are you sure?** prompt. This operation rewrites qualifying base exports in place and reports any unreadable or invalid files. It skips linked files and folders and leaves gamesave JSON and sidecars alone.
 
@@ -80,8 +81,8 @@ The portable folder also includes a quick-start guide and a **Python Examples** 
    | **Source .nmsbase and destination gamesave JSON** | One raw source base export and one full destination JSON export. |
 
 2. On **Choose input files**, click **Browse…** for each requested file, then click **Load bases**.
-3. On **Choose bases**, select the source construction and the destination to replace. For a `.nmsbase` source, the wizard displays the source automatically. Use the names, object counts, and addresses to distinguish similarly named bases. Click **Review**.
-4. On **Review and export**, check the source count, the destination address, and how many destination objects will be replaced. Click **Choose output and export**, then save under a new `.json` filename.
+3. On **Choose bases**, select the source construction and the destination to replace. The **Source Base Info** and **Destination Base Info** boxes display each selected base's complete `Owner` block. For a `.nmsbase` source, the wizard displays it automatically. Use the names, object counts, and addresses to distinguish similarly named bases. Click **Review**.
+4. On **Review and export**, check the source count, the destination address, and how many destination objects will be replaced. **Current Player Info** shows the ownership values available for replacement. The replacement option applies only to a destination identified as another player's base. Click **Choose output and export**, then save under a new `.json` filename.
 5. **Export complete** displays the two output paths. For example, choosing `replicated-base.json` creates that full destination gamesave and a matching `replicated-base.nmsbase` for the selected destination base. If either filename is in use, the wizard identifies the conflicting file and lets you retry with a new name. Existing files are protected.
 
 ## Archive, Shelve, and Restore
