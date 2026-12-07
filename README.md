@@ -46,6 +46,14 @@ On **Choose a workflow**, select **Gamesave Base Report Generator** and choose a
 
 The CSV and summary carry forward the Base Reports analysis: player-facing bases from `BaseContext`, base-name sorting, ownership-aware filtering, part counts, base type and biome, raw and decoded galactic location, portal glyphs, matching teleporter details, planetary coordinates, timestamps, duplicate-name findings, and coverage checks. Teleporter records are supplemental; the base list is taken from the authoritative player-facing section. Owner UID, LID, username, platform, and timestamp are included as text. The summary is Markdown-formatted plain text and reports the number of rows, part totals, galaxy and type distribution, filtered records, and items to review.
 
+### Duplicate Base Detection and Repair
+
+Choose **Duplicate Base Detection and Repair** on the first screen, select a full gamesave JSON, and click **Analyze gamesave**. The analysis checks `PersistentPlayerBases` separately within `BaseContext` and `ExpeditionContext`; it never compares rows across those two contexts. Findings distinguish exact duplicate records, differing revisions at the same exact location and owner, location conflicts, ownership conflicts, and repeated names without stronger identity evidence. Names and teleporter endpoints alone never establish duplicates.
+
+Review eligible `BaseContext` findings and select a record to keep. **Select all recommended** applies the suggested keeper to eligible groups for review; **Create repaired copy** still requires a separate confirmation. `ExpeditionContext` findings and ownership/location conflicts are read-only. The app normalizes integer and hexadecimal galactic-address encodings and requires exact numeric position values for identity; approximate proximity is not enough to remove a record. Timestamp and construction completeness inform suggestions but do not decide removals automatically.
+
+The source file is never overwritten. The repair rechecks its SHA-256 before editing, removes only approved array entries from a copy, verifies all other JSON values and all teleporter endpoint arrays are unchanged, and writes a repaired JSON plus a JSON archive of removed records. Analysis also writes a CSV detail report and a Markdown summary. All four files use new timestamped names and are written to **Duplicate Base Repair output folder** in Preferences; when blank, the selected gamesave's folder is used. See [NMS_Base_Metadata_Reference.md](NMS_Base_Metadata_Reference.md) for matching details and the save-file discovery results.
+
 ### Inspect, repair, and edit base types
 
 **Inspect or Repair Base File** reports JSON and base structure problems such as duplicate keys, missing location fields, or invalid object vectors. The optional repair writes a new `.nmsbase` copy. It can remove a UTF-8 byte order mark and normalize a recognized legacy string-valued `BaseType`. Missing coordinates, damaged objects, and ambiguous JSON require manual review. The original file and any sidecars stay in place.
@@ -54,7 +62,7 @@ The inspector displays the current type and offers **Modify Base Type** with alt
 
 ### File preferences
 
-Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, gamesave JSON files, and the **Gamesave Base Report output folder**. The report output folder remains the destination for generated reports until you change it in Preferences. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
+Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, gamesave JSON files, the **Gamesave Base Report output folder**, and the **Duplicate Base Repair output folder**. The report output folder remains the destination for generated reports until you change it in Preferences. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
 
 ## Prepare your exports
 
@@ -126,13 +134,20 @@ The Replicator copies object data as-is. It applies no translation, rotation, he
 
 ## Python command line
 
-The command line supports `list` and `replicate` with Python 3.10 or later and the standard library. Use the wizard for archive, shelving, restoration, and placeholder selection. See the [macOS and Linux guide](No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md) for platform details. Run these commands from the folder containing `main.py`.
+The command line supports `list`, `replicate`, and duplicate-base `analyze` / `repair` with Python 3.10 or later and the standard library. Use the wizard for archive, shelving, restoration, and placeholder selection. See the [macOS and Linux guide](No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md) for platform details. Run these commands from the folder containing `main.py`.
 
 From this project folder:
 
 ```powershell
 python main.py list "C:\Saves\original.json"
 python main.py list "C:\Saves\destination.json"
+python main.py duplicates analyze "C:\Saves\destination.json"
+```
+
+Repair requires explicit `GROUP=INDEX` keeper decisions from an analysis. Repeat `--keep` for each group being approved:
+
+```powershell
+python main.py duplicates repair "C:\Saves\destination.json" --keep A1B2C3D4E5=12 --output-dir "C:\Saves\Duplicate_Reports"
 ```
 
 Use the displayed 1-based base number or an exact unique base name:

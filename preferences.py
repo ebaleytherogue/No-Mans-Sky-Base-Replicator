@@ -13,8 +13,9 @@ from replicator import ReplicationError, load_json, serialize_json
 GAMESAVES = 'Gamesave files location'
 GAMESAVE_REPORTS = 'Gamesave Base Report output folder'
 OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
+DUPE_REPAIR_FOLDER = 'Duplicate Base Repair output folder'
 FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
-           GAMESAVE_REPORTS)
+           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER)
 PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER,)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'

@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 import sys
 
+from duplicate_base_repair import (analyze_gamesave, repair_gamesave,
+                                   write_analysis_reports, write_repair_outputs)
 from replicator import (ReplicationError, find_bases, get_at, load_json,
                         parse_nmsbase, replicate, select_base, serialize_json, write_outputs)
 
@@ -25,6 +28,16 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument('--destination', required=True, type=Path, help='Destination JSON gamesave')
     cmd.add_argument('--destination-base', required=True, help='Destination base name or list number')
     cmd.add_argument('--output-prefix', required=True, type=Path, help='Prefix for NEW output files')
+    duplicates = sub.add_parser('duplicates', help='Analyze or repair duplicate base records')
+    duplicate_actions = duplicates.add_subparsers(dest='duplicate_action', required=True)
+    for action in ('analyze', 'repair'):
+        duplicate_cmd = duplicate_actions.add_parser(action)
+        duplicate_cmd.add_argument('save', type=Path, help='NMSE gamesave JSON')
+        duplicate_cmd.add_argument('--output-dir', type=Path,
+                                    help='Destination for new reports and repair files (default: source folder)')
+        if action == 'repair':
+            duplicate_cmd.add_argument('--keep', action='append', default=[], metavar='GROUP=INDEX',
+                                        help='Explicit keeper decision; repeat for each group to repair')
     args = parser.parse_args(argv)
     try:
         if args.command == 'list':
@@ -32,6 +45,43 @@ def main(argv: list[str] | None = None) -> int:
             if not bases:
                 raise ReplicationError('No recognized planetary bases found')
             print_bases(bases)
+            return 0
+
+        if args.command == 'duplicates':
+            source_path = args.save.resolve()
+            raw = source_path.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            save = load_json(source_path)
+            findings = analyze_gamesave(save)
+            output_dir = args.output_dir.resolve() if args.output_dir else source_path.parent
+            report_csv, report_md = write_analysis_reports(findings, source_path, output_dir, digest)
+            print(f'Finding groups: {len(findings)}')
+            for finding in findings:
+                indexes = ', '.join(str(member.index) for member in finding.members)
+                keeper = 'manual review' if finding.recommended_keeper is None else finding.recommended_keeper
+                print(f'{finding.group_id} | {finding.context} | {finding.classification} | '
+                      f'indexes {indexes} | suggested keeper {keeper} | {finding.risk}')
+            print(f'Analysis CSV: {report_csv}')
+            print(f'Analysis Markdown: {report_md}')
+            if args.duplicate_action == 'analyze':
+                return 0
+            if not args.keep:
+                raise ReplicationError('Repair requires one or more explicit --keep GROUP=INDEX decisions.')
+            keep_by_group = {}
+            for value in args.keep:
+                if '=' not in value:
+                    raise ReplicationError(f'Invalid --keep value {value!r}; use GROUP=INDEX.')
+                group, index_text = value.split('=', 1)
+                try:
+                    keep_by_group[group] = int(index_text)
+                except ValueError as exc:
+                    raise ReplicationError(f'Invalid keeper index in {value!r}.') from exc
+            repaired, removed = repair_gamesave(save, source_path, digest, keep_by_group)
+            output_json, removed_archive = write_repair_outputs(
+                repaired, removed, source_path, output_dir)
+            print(f'Repaired copy: {output_json}')
+            print(f'Removed-record archive: {removed_archive}')
+            print(f'Removed base records: {len(removed)}')
             return 0
 
         source = load_json(args.source)
@@ -62,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         if json_path.resolve() in input_paths or nmsbase_path.resolve() in input_paths:
             raise ReplicationError('Output path must not match an input path')
         write_outputs({json_path: serialize_json(output), nmsbase_path: serialize_json(base_file)})
-        print(f'Replicated {source_name!r} → {dest_info.name!r}')
+        print(f'Replicated {source_name!r} -> {dest_info.name!r}')
         print(f"Source objects: {report['source_objects']}; destination objects replaced: {report['replaced_objects']}")
         print('Verified: destination metadata and all other destination save data unchanged (JSON values).')
         print(f'Created: {json_path}\nCreated: {nmsbase_path}')

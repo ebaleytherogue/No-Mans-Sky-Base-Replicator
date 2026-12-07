@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from archive_ui import ArchiveUI
 from base_file_ui import gamesave_base_report, inspect_file, ownership_report, strip_folder
 from base_files import OwnershipOptions, replace_ownership
+from duplicate_base_ui import DuplicateBaseUI
 from bulk_export import (ALL, OTHER, current_player_profile, default_folder, export_bases,
                          export_record, owner_fields, classify, save_player, validate_folder_name)
 from preferences import GAMESAVES, REMEMBER_FOLDERS, Preferences
@@ -40,6 +41,7 @@ class Wizard:
         self.replace_other_ownership = tk.BooleanVar(value=False)
         self.preferences = Preferences(root)
         self.archive = ArchiveUI(self)
+        self.duplicate_base_ui = DuplicateBaseUI(self)
         menu = tk.Menu(root)
         file_menu = tk.Menu(menu, tearoff=False)
         file_menu.add_command(label="Preferences", command=lambda: self.preferences.show(self.archive.refresh_folders))
@@ -78,6 +80,8 @@ class Wizard:
             anchor="w", pady=(8, 0))
         ttk.Button(self.body, text="Gamesave Base Report Generator", command=lambda: gamesave_base_report(self)).pack(
             anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Duplicate Base Detection and Repair",
+                   command=self.duplicate_base_ui.open).pack(anchor="w", pady=(8, 0))
         self.navigation(None, "Next", self.show_files)
 
     def ownership_controls(self, *, show_replacement=False):
