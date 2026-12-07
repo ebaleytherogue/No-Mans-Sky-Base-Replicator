@@ -1202,12 +1202,9 @@ def write_summary(rows, filtered_rows=None):
 
 
 
-def generate_reports(input_path, status=lambda message: None, now=None, output_dir=None):
-    """Generate the detailed CSV and Markdown summary in the selected output folder."""
+def prepare_report_rows(input_path, status=lambda message: None):
+    """Load and normalize report rows once so the UI preview matches the reports."""
     input_path = Path(input_path)
-    output_dir = Path(output_dir) if output_dir is not None else input_path.parent
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     status('Reading gamesave JSON.')
     data = load_json_with_backslash_fix(input_path)
     if not isinstance(data, dict):
@@ -1221,6 +1218,19 @@ def generate_reports(input_path, status=lambda message: None, now=None, output_d
     rows, filtered_rows = split_valid_and_filtered_rows(rows)
     rows = sort_rows(rows)
     filtered_rows = sort_rows(filtered_rows)
+    return rows, filtered_rows
+
+
+def generate_reports(input_path, status=lambda message: None, now=None, output_dir=None, prepared=None):
+    """Generate the detailed CSV and Markdown summary in the selected output folder."""
+    input_path = Path(input_path)
+    output_dir = Path(output_dir) if output_dir is not None else input_path.parent
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    if prepared is None:
+        rows, filtered_rows = prepare_report_rows(input_path, status)
+    else:
+        rows, filtered_rows = prepared
 
     main_fieldnames = [
         "Base Name", "Base Parts", "Base Type", "Biome Type", "Galaxy",

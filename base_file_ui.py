@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from base_files import (BASE_TYPES, TYPE_WARNING, base_files_in, current_type, inspect_base,
                         repair_copy, strip_file, type_diagnostic)
-from gamesave_base_report import generate_reports
+from gamesave_base_report import generate_reports, prepare_report_rows
 from ownership_report import generate_ownership_report
 from preferences import GAMESAVES, GAMESAVE_REPORTS, OWNERSHIP_REPORT_FOLDER
 
@@ -177,8 +177,8 @@ def gamesave_base_report(wizard):
         messagebox.showerror('Choose a gamesave JSON', 'Use a .json file.', parent=wizard.root)
         return
     wizard.preferences.remember(GAMESAVES, source.parent)
-    wizard.page('Generating gamesave base report', 'Reading the selected gamesave. The source file will not be changed.')
-    progress = ttk.Label(wizard.body, text='Reading gamesave JSON…')
+    wizard.page('Reading selected gamesave', 'Calculating the saved base-part count for the report preview.')
+    progress = ttk.Label(wizard.body, text='Reading gamesave JSON.')
     progress.pack(anchor='w')
 
     def status(message):
@@ -188,14 +188,27 @@ def gamesave_base_report(wizard):
 
     try:
         wizard.root.configure(cursor='watch')
-        output_folder = wizard.preferences.folder(GAMESAVE_REPORTS) or source.parent
-        csv_path, summary_path, row_count, filtered_count, repeated_groups = generate_reports(
-            source, status, output_dir=output_folder)
+        prepared = prepare_report_rows(source, status)
+        part_count = sum(int(row.get('Base Parts', 0)) for row in prepared[0])
     except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
-        messagebox.showerror('Could not create gamesave base report', str(exc), parent=wizard.root)
+        messagebox.showerror('Could not read gamesave', str(exc), parent=wizard.root)
         return
     finally:
         wizard.root.configure(cursor='')
+
+    wizard.page('Gamesave Base Report Generator', f'Selected gamesave: {source.name}')
+    count_panel = ttk.LabelFrame(wizard.body, text='TOTAL SAVED BASE PARTS', padding=14)
+    count_panel.pack(fill='x', pady=(0, 12))
+    ttk.Label(count_panel, text=f'{part_count:,}', font=('Segoe UI', 24, 'bold')).pack(anchor='center')
+    ttk.Label(count_panel,
+              text='Counted from saved Objects entries in the bases included in this report.',
+              wraplength=590).pack(anchor='center', pady=(4, 0))
+    ttk.Label(wizard.body,
+              text="This is an object-entry count. It may differ from the game's construction-limit "
+                   'accounting and is not a capacity meter.',
+              wraplength=630).pack(anchor='w')
+    progress = ttk.Label(wizard.body, text='')
+    progress.pack(anchor='w', pady=(12, 0))
 
     def open_file(path, label):
         try:
@@ -203,13 +216,31 @@ def gamesave_base_report(wizard):
         except (OSError, AttributeError) as exc:
             messagebox.showerror(f'Could not open {label}', str(exc), parent=wizard.root)
 
-    wizard.page('Gamesave base report created',
-                f'Report rows: {row_count}  |  Filtered records: {filtered_count}  |  '
-                f'Repeated base-name groups: {repeated_groups}')
-    ttk.Label(wizard.body, text=f'{csv_path}\n{summary_path}', wraplength=630).pack(anchor='w')
-    ttk.Button(wizard.body, text='Open CSV', command=lambda: open_file(csv_path, 'CSV')).pack(
-        anchor='w', pady=(8, 0))
-    ttk.Button(wizard.body, text='Open summary', command=lambda: open_file(summary_path, 'summary')).pack(
-        anchor='w', pady=(5, 0))
-    wizard.folder_buttons([csv_path.parent])
-    wizard.navigation(wizard.show_workflow, 'Generate another report', lambda: gamesave_base_report(wizard))
+    def create_report():
+        progress.configure(text='Preparing reports.')
+        wizard.root.configure(cursor='watch')
+        wizard.root.update_idletasks()
+        try:
+            output_folder = wizard.preferences.folder(GAMESAVE_REPORTS) or source.parent
+            csv_path, summary_path, row_count, filtered_count, repeated_groups = generate_reports(
+                source, status, output_dir=output_folder, prepared=prepared)
+        except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
+            messagebox.showerror('Could not create gamesave base report', str(exc), parent=wizard.root)
+            return
+        finally:
+            wizard.root.configure(cursor='')
+
+        wizard.page('Gamesave base report created',
+                    f'Report rows: {row_count}  |  Filtered records: {filtered_count}  |  '
+                    f'Repeated base-name groups: {repeated_groups}')
+        ttk.Label(wizard.body, text=f'{csv_path}\n{summary_path}', wraplength=630).pack(anchor='w')
+        ttk.Button(wizard.body, text='Open CSV', command=lambda: open_file(csv_path, 'CSV')).pack(
+            anchor='w', pady=(8, 0))
+        ttk.Button(wizard.body, text='Open summary', command=lambda: open_file(summary_path, 'summary')).pack(
+            anchor='w', pady=(5, 0))
+        wizard.folder_buttons([csv_path.parent])
+        wizard.navigation(wizard.show_workflow, 'Generate another report', lambda: gamesave_base_report(wizard))
+
+    ttk.Button(wizard.body, text='Choose Different Gamesave', command=lambda: gamesave_base_report(wizard)).pack(
+        anchor='w', pady=(14, 0))
+    wizard.navigation(wizard.show_workflow, 'Generate Reports', create_report)
