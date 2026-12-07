@@ -22,7 +22,7 @@ My involvement includes:
 
 I am not a professional software developer, nor do I claim to be one. These are tools I originally built to make my own No Man's Sky experience easier and more enjoyable.
 
-Over time, I realized that other players might find them useful, too. Rather than keep them to myself, I decided to share them freely with the community.
+Over time, I realized that other players might find them useful too. Rather than keep them to myself, I decided to share them freely with the community.
 
 AI has helped me turn personal utilities into more capable, accessible, and maintainable tools. I make no apologies for using technology that helps me accomplish those goals.
 

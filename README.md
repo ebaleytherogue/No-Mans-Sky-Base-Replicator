@@ -1,4 +1,4 @@
-# NMS Base Replicator
+# No-Man's-Sky-Base-Replicator
 
 See walkthrough video at https://youtu.be/126goAJrKmM 
 
@@ -24,8 +24,9 @@ With **Remember browsed locations** enabled, the destination browser can start i
 - With both subordinate boxes clear, all exported base records are stripped.
 - **Keep my ownership information in my exported bases** preserves ownership only on bases the Replicator can identify as yours. It strips bases with uncertain ownership as well as other players’ bases.
 - **Remove other players’ ownership information** on its own strips only records identified as other players’ bases. It preserves ownership on ambiguous records. When both boxes are checked, only confirmed ownership by you is preserved.
+- On the replication workflow, **Replace other players' ownership information with my ownership information** is available when the current player can be identified reliably. It applies only when the destination is confirmed as another player's base, and copies the current player's `Owner` block plus available last-editor and platform fields into the companion `.nmsbase`. This option is mutually exclusive with ownership exclusion.
 
-Bulk export classifies each base using the original gamesave data. The replication gamesave retains the destination slot’s owner, address, position, and orientation under every export setting. Only its `Objects` array is replaced, so visiting the same site loads the new construction.
+On the replication workflow, **Choose bases** displays the source and destination `Owner` blocks, and **Review and export** displays the current-player ownership values used for replacement. Bulk export classifies each base using the original gamesave data. The replication gamesave retains the destination slot's owner, address, position, and orientation under every export setting. Only its `Objects` array is replaced, so visiting the same site loads the new construction.
 
 Use **Strip Ownership from Base Exports** to remove ownership from existing `.nmsbase` files in a selected folder. **Include sub-folders** starts unchecked. Review the folder and file count at the **Are you sure?** prompt. This operation rewrites qualifying base exports in place and reports any unreadable or invalid files. It skips linked files and folders and leaves gamesave JSON and sidecars alone.
 
@@ -45,6 +46,14 @@ On **Choose a workflow**, select **Gamesave Base Report Generator** and choose a
 
 The CSV and summary carry forward the Base Reports analysis: player-facing bases from `BaseContext`, base-name sorting, ownership-aware filtering, part counts, base type and biome, raw and decoded galactic location, portal glyphs, matching teleporter details, planetary coordinates, timestamps, duplicate-name findings, and coverage checks. Teleporter records are supplemental; the base list is taken from the authoritative player-facing section. Owner UID, LID, username, platform, and timestamp are included as text. The summary is Markdown-formatted plain text and reports the number of rows, part totals, galaxy and type distribution, filtered records, and items to review.
 
+### Duplicate Base Detection and Repair
+
+Choose **Duplicate Base Detection and Repair** on the first screen, select a full gamesave JSON, and click **Analyze gamesave**. The analysis checks `PersistentPlayerBases` separately within `BaseContext` and `ExpeditionContext`; it never compares rows across those two contexts. Findings distinguish exact duplicate records, differing revisions at the same exact location and owner, location conflicts, ownership conflicts, and repeated names without stronger identity evidence. Names and teleporter endpoints alone never establish duplicates.
+
+Review eligible `BaseContext` findings and select a record to keep. **Select all recommended** applies the suggested keeper to eligible groups for review; **Create repaired copy** still requires a separate confirmation. `ExpeditionContext` findings and ownership/location conflicts are read-only. The app normalizes integer and hexadecimal galactic-address encodings and requires exact numeric position values for identity; approximate proximity is not enough to remove a record. Timestamp and construction completeness inform suggestions but do not decide removals automatically.
+
+The source file is never overwritten. The repair rechecks its SHA-256 before editing, removes only approved array entries from a copy, verifies all other JSON values and all teleporter endpoint arrays are unchanged, and writes a repaired JSON plus a JSON archive of removed records. Analysis also writes a CSV detail report and a Markdown summary. All four files use new timestamped names and are written to **Duplicate Base Repair output folder** in Preferences; when blank, the selected gamesave's folder is used. See [NMS_Base_Metadata_Reference.md](NMS_Base_Metadata_Reference.md) for matching details and the save-file discovery results.
+
 ### Inspect, repair, and edit base types
 
 **Inspect or Repair Base File** reports JSON and base structure problems such as duplicate keys, missing location fields, or invalid object vectors. The optional repair writes a new `.nmsbase` copy. It can remove a UTF-8 byte order mark and normalize a recognized legacy string-valued `BaseType`. Missing coordinates, damaged objects, and ambiguous JSON require manual review. The original file and any sidecars stay in place.
@@ -53,7 +62,7 @@ The inspector displays the current type and offers **Modify Base Type** with alt
 
 ### File preferences
 
-Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, gamesave JSON files, and the **Gamesave Base Report output folder**. The report output folder remains the destination for generated reports until you change it in Preferences. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
+Use **File → Preferences** to set the folders for `Archived_Bases`, `Shelved_Bases`, `Placeholder_Bases`, gamesave JSON files, the **Gamesave Base Report output folder**, and the **Duplicate Base Repair output folder**. The report output folder remains the destination for generated reports until you change it in Preferences. **Remember browsed locations** is on by default and lets relevant folder choices update the saved paths. Turn it off to keep your presets. **Remember window location** is off by default and can restore the last saved window position when the app opens.
 
 ## Prepare your exports
 
@@ -76,12 +85,12 @@ The portable folder also includes a quick-start guide and a **Python Examples** 
    | Workflow | Files to choose |
    | --- | --- |
    | **One gamesave JSON** | One full JSON export containing two distinct bases. |
-   | **Two gamesave JSON files – For use with one moved reference object** | Separate full JSON exports for the source and destination. |
+   | **Two gamesave JSON files** | Separate full JSON exports for the source and destination. |
    | **Source .nmsbase and destination gamesave JSON** | One raw source base export and one full destination JSON export. |
 
 2. On **Choose input files**, click **Browse…** for each requested file, then click **Load bases**.
-3. On **Choose bases**, select the source construction and the destination to replace. For a `.nmsbase` source, the wizard displays the source automatically. Use the names, object counts, and addresses to distinguish similarly named bases. Click **Review**.
-4. On **Review and export**, check the source count, the destination address, and how many destination objects will be replaced. Click **Choose output and export**, then save under a new `.json` filename.
+3. On **Choose bases**, select the source construction and the destination to replace. The **Source Base Info** and **Destination Base Info** boxes display each selected base's complete `Owner` block. For a `.nmsbase` source, the wizard displays it automatically. Use the names, object counts, and addresses to distinguish similarly named bases. Click **Review**.
+4. On **Review and export**, check the source count, the destination address, and how many destination objects will be replaced. **Current Player Info** shows the ownership values available for replacement. The replacement option applies only to a destination identified as another player's base. Click **Choose output and export**, then save under a new `.json` filename.
 5. **Export complete** displays the two output paths. For example, choosing `replicated-base.json` creates that full destination gamesave and a matching `replicated-base.nmsbase` for the selected destination base. If either filename is in use, the wizard identifies the conflicting file and lets you retry with a new name. Existing files are protected.
 
 ## Archive, Shelve, and Restore
@@ -90,9 +99,11 @@ Open **Archive, Shelve, and Restore** and select a full NMSE gamesave JSON expor
 
 - **Archive a copy and leave bases in the gamesave** saves the complete selected base records in `Archived_Bases`. This action produces only backup files.
 - **Archive and remove bases from the exported gamesave** verifies the backups in `Archived_Bases` before writing a new JSON with those base records removed.
-- **Shelve bases and replace construction with a placeholder** verifies the original records in `Shelved_Bases` before writing a new JSON. The same selected placeholder supplies the construction for each checked base. Each base keeps its name, owner, location, and other metadata.
+- **Shelve bases and replace construction with a placeholder** verifies the original records in `Shelved_Bases` before writing a new JSON. Choose construction from the configured `Placeholder_Bases` folder or from an existing, unselected planetary base in the loaded gamesave. The chosen base supplies construction only; each shelved target keeps its name, owner, location, and other metadata. The placeholder source remains unchanged, and a selected shelving target cannot also be the source.
 
-### Configure the three placeholders
+### Configure placeholder files
+
+If no usable placeholder folder is defined, the shelving workflow explains how to set one in Preferences. Saving Preferences returns to the shelving choices; canceling Preferences leaves those choices available so you can instead select an existing gamesave base or cancel shelving.
 
 Create `Placeholder_Bases` beside the portable EXE or beside `wizard.py` when running from source, or select a different folder in **File → Preferences**. Extract the three files from [Base_Replicator_Base_Templates.zip](Base_Replicator_Base_Templates.zip) into that folder.
 
@@ -100,7 +111,7 @@ Create `Placeholder_Bases` beside the portable EXE or beside `wizard.py` when ru
 2. `2_Minimal_Shelter_Teleporter.nmsbase`
 3. `3_Underwater_Hab_w_Short-Range_Teleporter_to_Higher_Ground.nmsbase`
 
-You can substitute your own raw NMSE planetary `.nmsbase` exports. Keep exactly three `.nmsbase` files, one per prefix (`1_`, `2_`, and `3_`), with distinct names after the prefixes. The wizard turns underscores in those names into spaces for the picker. Each export needs exactly one Base Computer and valid object IDs and placement vectors. The wizard validates the files when opening the action screen and checks them again before shelving. Archive and restore are available independently of the placeholder files.
+You can use any number of raw NMSE planetary `.nmsbase` exports in the folder, including files without numeric prefixes. The wizard lists valid files alphabetically by filename and shows each filename in the picker. Each file must contain exactly one Base Computer and valid object IDs and placement vectors. Invalid files are skipped and reported while valid files remain available. When there are no valid files, choosing folder-based placeholders opens Preferences so you can select a folder with at least one valid base. Canceling Preferences explains this requirement and returns you to the shelving choices, where you can choose a base from the loaded gamesave or cancel shelving. An existing planetary base in the loaded gamesave can also supply placeholder construction and must meet the same validation checks. Archive and restore are available independently of the placeholder files.
 
 ### Restore a stored base
 
@@ -123,13 +134,20 @@ The Replicator copies object data as-is. It applies no translation, rotation, he
 
 ## Python command line
 
-The command line supports `list` and `replicate` with Python 3.10 or later and the standard library. Use the wizard for archive, shelving, restoration, and placeholder selection. See the [macOS and Linux guide](No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md) for platform details. Run these commands from the folder containing `main.py`.
+The command line supports `list`, `replicate`, and duplicate-base `analyze` / `repair` with Python 3.10 or later and the standard library. Use the wizard for archive, shelving, restoration, and placeholder selection. See the [macOS and Linux guide](No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md) for platform details. Run these commands from the folder containing `main.py`.
 
 From this project folder:
 
 ```powershell
 python main.py list "C:\Saves\original.json"
 python main.py list "C:\Saves\destination.json"
+python main.py duplicates analyze "C:\Saves\destination.json"
+```
+
+Repair requires explicit `GROUP=INDEX` keeper decisions from an analysis. Repeat `--keep` for each group being approved:
+
+```powershell
+python main.py duplicates repair "C:\Saves\destination.json" --keep A1B2C3D4E5=12 --output-dir "C:\Saves\Duplicate_Reports"
 ```
 
 Use the displayed 1-based base number or an exact unique base name:

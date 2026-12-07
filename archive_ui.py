@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from archive import (EXPORTED_BASES, RestoreResult, archive_candidates, discover_templates,
+                     template_from_base,
                      original_destination, restore_base, scan_catalog, store_bases, timestamped_json)
 from base_file_ui import type_editor
 from preferences import GAMESAVES
@@ -154,31 +155,88 @@ class ArchiveUI:
             self.save, self.source, mode, self.select_bases))
         self.wizard.navigation(self.open, 'Choose action', self.choose_action)
 
-    def choose_action(self):
+    def choose_action(self, initial_action='export', prompt_missing=True):
         if not self.selected:
             self.error('Select at least one base.')
             return
         self.wizard.page('Choose an archive or shelving action', f'{len(self.selected)} bases selected.')
-        action = tk.StringVar(value='export')
+        action = tk.StringVar(value=initial_action)
         choices = (('export', 'Archive a copy and leave bases in the gamesave'),
                    ('archive', 'Archive and remove bases from the exported gamesave'),
                    ('shelve', 'Shelve bases and replace construction with a placeholder'))
         for value, label in choices:
             ttk.Radiobutton(self.body, text=label, variable=action, value=value).pack(anchor='w', pady=3)
+        template_errors = []
         try:
-            templates = discover_templates(self.folder('Placeholder_Bases'))
+            templates = discover_templates(self.folder('Placeholder_Bases'), template_errors)
             warning = ''
         except (OSError, ValueError, OverflowError) as exc:
             templates = []
             warning = str(exc)
         shelf_options = ttk.Frame(self.body)
-        picker = ttk.Combobox(shelf_options, values=[template.label for template in templates], state='readonly')
+        source_kind = tk.StringVar(value='folder' if templates else 'gamesave')
+        ttk.Label(shelf_options, text='Use placeholder construction from:').pack(anchor='w')
+        folder_source_button = ttk.Radiobutton(shelf_options, text='Configured Placeholder_Bases folder',
+                                               variable=source_kind, value='folder')
+        folder_source_button.pack(anchor='w')
+        ttk.Radiobutton(shelf_options, text='An existing base in this gamesave',
+                        variable=source_kind, value='gamesave').pack(anchor='w')
+        folder_panel = ttk.Frame(shelf_options)
+        picker = ttk.Combobox(folder_panel, values=[template.label for template in templates], state='readonly')
         picker.pack(fill='x')
         if templates:
             picker.current(0)
         else:
             picker.configure(state='disabled')
-            ttk.Label(shelf_options, text=warning, wraplength=630).pack(anchor='w', pady=8)
+            ttk.Label(folder_panel,
+                      text='No valid placeholder bases are available in the configured folder. Choose a folder with at least one valid .nmsbase file in Preferences.',
+                      wraplength=630).pack(anchor='w', pady=8)
+            ttk.Button(folder_panel, text='Set Placeholder_Bases in Preferences',
+                       command=lambda: self._open_placeholder_preferences(source_kind)).pack(
+                           anchor='w')
+        if template_errors:
+            ttk.Label(folder_panel,
+                      text='Skipped invalid placeholder files: ' + '; '.join(template_errors[:5]),
+                      wraplength=630).pack(anchor='w', pady=(5, 0))
+        folder_panel.pack(fill='x', pady=(4, 0))
+        gamesave_panel = ttk.Frame(shelf_options)
+        base_choices = [f'{base.name}  |  {base.count} objects  |  {base.address}' for base in self.bases]
+        base_picker = ttk.Combobox(gamesave_panel, values=base_choices, state='readonly')
+        base_picker.pack(fill='x')
+        ttk.Label(gamesave_panel,
+                  text='The chosen base supplies construction only; its own name, owner, and location are not copied.',
+                  wraplength=630).pack(anchor='w', pady=(5, 0))
+
+        def update_placeholder_source(*_):
+            folder_panel.pack_forget()
+            gamesave_panel.pack_forget()
+            if source_kind.get() == 'folder':
+                folder_panel.pack(fill='x', pady=(4, 0))
+            else:
+                gamesave_panel.pack(fill='x', pady=(4, 0))
+
+        missing_folder_prompted = False
+
+        def open_missing_folder_preferences():
+            nonlocal missing_folder_prompted
+            if missing_folder_prompted or action.get() != 'shelve':
+                return
+            missing_folder_prompted = True
+            messagebox.showinfo(
+                'No placeholder bases available',
+                'No valid placeholder bases were found in the configured Placeholder_Bases location. '
+                'Preferences will open so you can choose a folder containing at least one valid '
+                '.nmsbase file.', parent=self.root)
+            self._open_placeholder_preferences(source_kind)
+
+        def request_folder_source():
+            source_kind.set('folder')
+            if not templates:
+                open_missing_folder_preferences()
+
+        source_kind.trace_add('write', update_placeholder_source)
+        folder_source_button.configure(command=request_folder_source)
+        update_placeholder_source()
 
         self.wizard.ownership_controls()
         selected = [self.bases[index] for index in sorted(self.selected)]
@@ -194,6 +252,9 @@ class ArchiveUI:
                     type_panel.pack(fill='x', pady=(8, 0))
             if action.get() == 'shelve':
                 shelf_options.pack(fill='x', pady=(8, 0))
+                update_placeholder_source()
+                if prompt_missing and not templates and not missing_folder_prompted:
+                    self.root.after_idle(open_missing_folder_preferences)
 
         action.trace_add('write', update_options)
         update_options()
@@ -206,19 +267,35 @@ class ArchiveUI:
                 return
             template = None
             if mode == 'shelve':
-                index = picker.current()
-                if index < 0:
-                    self.error(warning or 'Choose a placeholder.')
-                    return
-                try:
-                    current = discover_templates(self.folder('Placeholder_Bases'))
-                    if current != templates:
-                        self.choose_action()
-                        raise ReplicationError('The placeholders changed. Review the refreshed choices.')
-                    template = current[index]
-                except (OSError, ValueError, OverflowError) as exc:
-                    self.error(exc)
-                    return
+                if source_kind.get() == 'folder':
+                    index = picker.current()
+                    if index < 0:
+                        self.error(warning or 'Choose a placeholder folder and template, or select a base from the gamesave.')
+                        return
+                    try:
+                        current = discover_templates(self.folder('Placeholder_Bases'))
+                        if current != templates:
+                            self.choose_action()
+                            raise ReplicationError('The placeholders changed. Review the refreshed choices.')
+                        template = current[index]
+                    except (OSError, ValueError, OverflowError) as exc:
+                        self.error(exc)
+                        return
+                else:
+                    index = base_picker.current()
+                    if index < 0:
+                        self.error('Choose an existing base in the gamesave, or cancel shelving.')
+                        return
+                    source_base = self.bases[index]
+                    if index in self.selected:
+                        self.error('Choose a base that is not selected for shelving.')
+                        return
+                    try:
+                        source_record = get_at(self.save, source_base.path)
+                        template = template_from_base(source_record, source_base.name)
+                    except (ValueError, TypeError) as exc:
+                        self.error(exc)
+                        return
             output = self.output_path() if mode != 'export' else None
             if mode != 'export' and output is None:
                 return
@@ -231,7 +308,8 @@ class ArchiveUI:
             if new_type:
                 detail += f'\nExport base type: {new_type}'
             if template:
-                detail += f'\nPlaceholder: {template.label}'
+                detail += f'\nPlaceholder: {template.label} ' + (
+                    '(existing gamesave base)' if template.path is None else '(configured folder)')
             if output:
                 detail += f'\nGamesave: {output}'
             if not messagebox.askokcancel('Confirm archive or shelving', detail, parent=self.root):
@@ -241,6 +319,23 @@ class ArchiveUI:
                         output)
 
         self.wizard.navigation(self.select_bases, 'Continue', run)
+
+    def _open_placeholder_preferences(self, source_kind):
+        self.wizard.preferences.show(
+            lambda: self._placeholder_preferences_saved(),
+            lambda: self._placeholder_preferences_cancelled(source_kind))
+
+    def _placeholder_preferences_saved(self):
+        self.refresh_folders()
+        self.choose_action(initial_action='shelve', prompt_missing=False)
+
+    def _placeholder_preferences_cancelled(self, source_kind):
+        source_kind.set('gamesave')
+        messagebox.showinfo(
+            'Placeholder bases required for folder option',
+            'At least one valid placeholder base is required if you want to use folder-based placeholders. '
+            'You can choose an existing base from the loaded gamesave instead, or cancel shelving.',
+            parent=self.root)
 
     def catalog(self):
         self.wizard.page('Find a stored base', 'Choose an archived or shelved version to restore.')

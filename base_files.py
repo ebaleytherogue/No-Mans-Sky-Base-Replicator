@@ -1,5 +1,6 @@
 """Ownership and conservative integrity operations for raw NMSE base exports."""
 from dataclasses import dataclass
+from copy import deepcopy
 import json
 from math import isfinite
 from pathlib import Path
@@ -40,6 +41,16 @@ class OwnershipOptions:
 def strip_ownership(record):
     # Preserve the raw base shape and every unrelated game field.
     return {key: value for key, value in record.items() if key not in OWNERSHIP_KEYS}
+
+
+def replace_ownership(record, player_profile):
+    """Return a copy carrying the current player's complete available owner metadata."""
+    if not isinstance(player_profile, dict) or not isinstance(player_profile.get('Owner'), dict):
+        raise ReplicationError('Current player ownership information is unavailable.')
+    replaced = {key: value for key, value in record.items() if key not in OWNERSHIP_KEYS}
+    replaced.update({key: deepcopy(value) for key, value in player_profile.items()
+                     if key in OWNERSHIP_KEYS})
+    return replaced
 
 
 def current_type(record):

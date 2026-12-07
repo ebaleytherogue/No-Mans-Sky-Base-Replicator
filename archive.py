@@ -11,18 +11,13 @@ from replicator import (BaseInfo, ReplicationError, find_bases, get_at, load_jso
                         parse_nmsbase, replicate, serialize_json, write_outputs)
 
 
-INITIAL_TEMPLATES = (
-    '1_Base_Computer_Only.nmsbase',
-    '2_Computer_Plus_Floor.nmsbase',
-    '3_Small_Utility_Base.nmsbase',
-)
 ACTIONS = {'archive', 'shelve', 'export', 'displaced', 'restore'}
 EXPORTED_BASES = 'Exported_Bases'
 
 
 @dataclass(frozen=True)
 class Template:
-    path: Path
+    path: Path | None
     label: str
     record: dict
 
@@ -47,40 +42,48 @@ class RestoreResult:
     move_warning: str = ''
 
 
-def discover_templates(directory: Path) -> list[Template]:
+def discover_templates(directory: Path, errors: list[str] | None = None) -> list[Template]:
+    """Return every valid planetary placeholder file, alphabetized by filename."""
     files = sorted((path for path in directory.iterdir()
                     if path.is_file() and path.suffix.casefold() == '.nmsbase'),
                    key=lambda path: path.name.casefold()) if directory.is_dir() else []
-    if len(files) != 3:
-        expected = ', '.join(INITIAL_TEMPLATES)
-        raise ReplicationError(
-            f'{directory} must contain exactly three .nmsbase files. Found {len(files)}. '
-            f'Initial filenames are {expected}.')
     templates = []
-    for number, path in enumerate(files, 1):
-        prefix, _, stem = path.stem.partition('_')
-        label = ' '.join(stem.replace('_', ' ').split())
-        if prefix != str(number) or not label:
-            raise ReplicationError('Use one named template per prefix: 1_, 2_, and 3_.')
+    for path in files:
+        label = path.name
         try:
             record = parse_nmsbase(load_json(path))
-            if not _is_planetary(record):
-                raise ReplicationError('Choose a planetary base export.')
-            objects = record['Objects']
-            if any(not isinstance(obj, dict) or not isinstance(obj.get('ObjectID'), str)
-                   or not obj['ObjectID'].strip() for obj in objects):
-                raise ReplicationError('Every construction object must have an ObjectID.')
-            if any(not is_vector(obj.get(key)) for obj in objects for key in ('Position', 'Up', 'At')):
-                raise ReplicationError('Every construction object must have valid Position, Up, and At vectors.')
-            if sum(obj['ObjectID'] == '^BASE_FLAG' for obj in objects) != 1:
-                raise ReplicationError('The template must contain exactly one Base Computer.')
-            serialize_json(record)
-        except (ValueError, TypeError) as exc:
-            raise ReplicationError(f'Invalid placeholder {path.name}: {exc}') from exc
+            validate_placeholder_record(record, path.name)
+        except (OSError, ValueError, TypeError) as exc:
+            if errors is not None:
+                errors.append(f'{path.name}: {exc}')
+            continue
         templates.append(Template(path, label, record))
-    if len({template.label.casefold() for template in templates}) != 3:
-        raise ReplicationError('Use three distinct placeholder names.')
     return templates
+
+
+def validate_placeholder_record(record: dict, label='Placeholder') -> dict:
+    """Validate construction used to replace a base while shelving."""
+    if not isinstance(record, dict) or not _is_planetary(record):
+        raise ReplicationError(f'{label} must be a planetary base.')
+    objects = record.get('Objects')
+    if not isinstance(objects, list):
+        raise ReplicationError(f'{label} must contain a valid construction object list.')
+    if any(not isinstance(obj, dict) or not isinstance(obj.get('ObjectID'), str)
+           or not obj['ObjectID'].strip() for obj in objects):
+        raise ReplicationError(f'{label}: every construction object must have an ObjectID.')
+    if any(not is_vector(obj.get(key)) for obj in objects for key in ('Position', 'Up', 'At')):
+        raise ReplicationError(
+            f'{label}: every construction object must have valid Position, Up, and At vectors.')
+    if sum(obj['ObjectID'] == '^BASE_FLAG' for obj in objects) != 1:
+        raise ReplicationError(f'{label} must contain exactly one Base Computer.')
+    serialize_json(record)
+    return record
+
+
+def template_from_base(record: dict, label: str) -> Template:
+    """Use a base already present in the loaded gamesave as a shelving template."""
+    validate_placeholder_record(record, f'Base {label}')
+    return Template(None, label, deepcopy(record))
 
 
 def timestamped_json(directory: Path, now: datetime | None = None) -> Path:

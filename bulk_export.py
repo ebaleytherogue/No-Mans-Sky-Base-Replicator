@@ -1,6 +1,7 @@
 """Export raw gamesave base records and report the outcome of each export."""
 from collections import Counter
 from dataclasses import dataclass
+from copy import deepcopy
 from itertools import count
 from pathlib import Path
 import re
@@ -103,6 +104,37 @@ def classify(record, owner, player):
 
 def save_player(save):
     return current_player(fields(value) for _, value in iter_base_records(save))
+
+
+def current_player_profile(save):
+    """Return a local base's exact ownership fields when its identity is reliable."""
+    player = save_player(save)
+    if not player:
+        return {}
+
+    candidates = []
+    for _, record in iter_base_records(save):
+        record = fields(record)
+        if base_type(record) not in LOCAL_TYPES:
+            continue
+        owner = identity_fields(owner_fields(record))
+        comparisons = [owner[key] == player[key] for key in ('UID', 'LID')
+                       if key in owner and key in player]
+        if not comparisons or not all(comparisons):
+            continue
+        profile = {}
+        if isinstance(record.get('Owner'), dict):
+            profile['Owner'] = deepcopy(record['Owner'])
+        for key in ('LastEditedById', 'LastEditedByUsername', 'PlatformToken'):
+            if key in record:
+                profile[key] = deepcopy(record[key])
+        if 'Owner' in profile:
+            candidates.append(profile)
+
+    if not candidates:
+        return {}
+    # Prefer the local base with the most complete owner and related metadata.
+    return max(candidates, key=lambda profile: (len(profile['Owner']), len(profile)))
 
 
 def export_record(record, player, options):

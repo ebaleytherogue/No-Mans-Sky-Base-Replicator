@@ -7,9 +7,10 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from archive_ui import ArchiveUI
 from base_file_ui import gamesave_base_report, inspect_file, ownership_report, strip_folder
-from base_files import OwnershipOptions
-from bulk_export import (ALL, OTHER, default_folder, export_bases, export_record, save_player,
-                         validate_folder_name)
+from base_files import OwnershipOptions, replace_ownership
+from duplicate_base_ui import DuplicateBaseUI
+from bulk_export import (ALL, OTHER, current_player_profile, default_folder, export_bases,
+                         export_record, owner_fields, classify, save_player, validate_folder_name)
 from preferences import GAMESAVES, REMEMBER_FOLDERS, Preferences
 from replicator import (OutputExistsError, ReplicationError, find_bases, get_at, load_json,
                         parse_nmsbase, replicate, serialize_json, write_outputs)
@@ -17,7 +18,7 @@ from replicator import (OutputExistsError, ReplicationError, find_bases, get_at,
 
 WORKFLOWS = (
     "One gamesave JSON",
-    "Two gamesave JSON files – For use with one moved reference object",
+    "Two gamesave JSON files",
     "Source .nmsbase and destination gamesave JSON",
 )
 
@@ -37,8 +38,10 @@ class Wizard:
         self.exclude_ownership = tk.BooleanVar(value=False)
         self.keep_own = tk.BooleanVar(value=False)
         self.remove_others = tk.BooleanVar(value=False)
+        self.replace_other_ownership = tk.BooleanVar(value=False)
         self.preferences = Preferences(root)
         self.archive = ArchiveUI(self)
+        self.duplicate_base_ui = DuplicateBaseUI(self)
         menu = tk.Menu(root)
         file_menu = tk.Menu(menu, tearoff=False)
         file_menu.add_command(label="Preferences", command=lambda: self.preferences.show(self.archive.refresh_folders))
@@ -77,9 +80,11 @@ class Wizard:
             anchor="w", pady=(8, 0))
         ttk.Button(self.body, text="Gamesave Base Report Generator", command=lambda: gamesave_base_report(self)).pack(
             anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Duplicate Base Detection and Repair",
+                   command=self.duplicate_base_ui.open).pack(anchor="w", pady=(8, 0))
         self.navigation(None, "Next", self.show_files)
 
-    def ownership_controls(self):
+    def ownership_controls(self, *, show_replacement=False):
         panel = ttk.Frame(self.body)
         panel.pack(fill="x", pady=(8, 0))
         keep = ttk.Checkbutton(panel, text="Keep my ownership information in my exported bases",
@@ -88,18 +93,75 @@ class Wizard:
                                  variable=self.remove_others)
 
         def update():
-            state = "!disabled" if self.exclude_ownership.get() else "disabled"
+            replacing = show_replacement and self.replace_other_ownership.get()
+            state = "!disabled" if self.exclude_ownership.get() and not replacing else "disabled"
             keep.state([state])
             others.state([state])
 
-        ttk.Checkbutton(panel, text="Exclude Bases Ownership Information from Export",
-                        variable=self.exclude_ownership, command=update).pack(anchor="w")
+        exclude = ttk.Checkbutton(panel, text="Exclude Bases Ownership Information from Export",
+                                  variable=self.exclude_ownership, command=update)
+        exclude.pack(anchor="w")
         for button in (keep, others):
             button.pack(anchor="w", padx=(20, 0))
-        update()
+        if show_replacement:
+            self.replace_ownership_button = ttk.Checkbutton(
+                panel, text="Replace other players’ ownership information with my ownership information",
+                variable=self.replace_other_ownership, command=update)
+            self.replace_ownership_button.pack(anchor="w", pady=(3, 0))
+            original_update = update
+
+            def update_with_exclusion_state():
+                original_update()
+                if self.replace_other_ownership.get():
+                    exclude.state(["disabled"])
+                else:
+                    exclude.state(["!disabled"])
+
+            def choose_replacement():
+                if self.replace_other_ownership.get():
+                    self.exclude_ownership.set(False)
+                update_with_exclusion_state()
+
+            def choose_exclusion():
+                if self.exclude_ownership.get():
+                    self.replace_other_ownership.set(False)
+                update_with_exclusion_state()
+
+            self.replace_ownership_button.configure(command=choose_replacement)
+            exclude.configure(command=choose_exclusion)
+            update_with_exclusion_state()
+        else:
+            update()
 
     def ownership_options(self):
         return OwnershipOptions(self.exclude_ownership.get(), self.keep_own.get(), self.remove_others.get())
+
+    @staticmethod
+    def owner_display(record):
+        owner = record.get("Owner") if isinstance(record, dict) else None
+        if not isinstance(owner, dict):
+            return "No Owner block is present."
+        return "\n".join(f"{key}: {value}" for key, value in owner.items()) or "Owner block is empty."
+
+    @staticmethod
+    def ownership_metadata_display(profile):
+        if not profile:
+            return "The current player could not be identified reliably from local base records."
+        lines = []
+        owner = profile.get("Owner", {})
+        lines.append("Owner:")
+        lines.extend(f"  {key}: {value}" for key, value in owner.items())
+        for key in ("LastEditedById", "LastEditedByUsername", "PlatformToken"):
+            if key in profile:
+                lines.append(f"{key}: {profile[key]}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _set_text(widget, value):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", value)
+        widget.configure(state="disabled")
 
     def folder_buttons(self, paths):
         folders = tuple(dict.fromkeys(paths))
@@ -273,6 +335,15 @@ class Wizard:
         picker.pack(fill="x")
         return picker
 
+    def base_info_box(self, parent, title):
+        frame = ttk.LabelFrame(parent, text=title, padding=6)
+        text = tk.Text(frame, height=5, wrap="word", state="disabled", font=("Segoe UI", 9))
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+        text.configure(yscrollcommand=scrollbar.set)
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        return frame, text
+
     def show_bases(self):
         self.page("3 of 4  |  Choose bases", "Select the construction to copy and the base to replace.")
         if self.mode.get() == 2:
@@ -281,6 +352,36 @@ class Wizard:
         else:
             self.source_picker = self.base_picker("Source base", self.source_bases)
         self.target_picker = self.base_picker("Destination base", self.destination_bases)
+
+        info = ttk.Frame(self.body)
+        info.pack(fill="x", pady=(9, 0))
+        info.columnconfigure(0, weight=1)
+        info.columnconfigure(1, weight=1)
+        source_frame, self.source_owner_text = self.base_info_box(info, "Source Base Info")
+        target_frame, self.target_owner_text = self.base_info_box(info, "Destination Base Info")
+        source_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        target_frame.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+
+        def update_source_info(*_):
+            if self.mode.get() == 2:
+                record = self.source_record
+            else:
+                index = self.source_picker.current()
+                record = get_at(self.source_data, self.source_bases[index].path) if index >= 0 else None
+            value = self.owner_display(record) if record else "Choose a source base to view its Owner block."
+            self._set_text(self.source_owner_text, value)
+
+        def update_target_info(*_):
+            index = self.target_picker.current()
+            record = get_at(self.destination_save, self.destination_bases[index].path) if index >= 0 else None
+            value = self.owner_display(record) if record else "Choose a destination base to view its Owner block."
+            self._set_text(self.target_owner_text, value)
+
+        if self.mode.get() != 2:
+            self.source_picker.bind("<<ComboboxSelected>>", update_source_info)
+        self.target_picker.bind("<<ComboboxSelected>>", update_target_info)
+        update_source_info()
+        update_target_info()
         self.bulk_export_buttons(lambda mode: self.run_bulk_export(
             self.destination_save, self.destination_path, mode, self.show_bases))
         self.navigation(self.show_files, "Review", self.review)
@@ -301,14 +402,31 @@ class Wizard:
         source_name = self.source_record.get("Name") or self.source_path.stem
         count = len(self.source_record["Objects"])
         self.page("4 of 4  |  Review and export",
-                  "The export preserves the destination location and metadata. Original files stay intact.")
+                  "The full gamesave preserves the destination location and metadata. Ownership options affect "
+                  "the companion .nmsbase only. Original files stay intact.")
         summary = (f"Source: {source_name} ({count} objects)\n"
                    f"Destination: {self.target.name} ({self.target.count} objects to replace)\n"
                    f"Destination address: {self.target.address}\n\n"
                    "Two new files will be created: a full gamesave and a replacement base export.")
         ttk.Label(self.body, text=summary, wraplength=630, justify="left").pack(anchor="w")
-        self.ownership_controls()
+        self.player_profile = current_player_profile(self.destination_save)
+        self.player_ids = save_player(self.destination_save)
+        if not self.player_profile:
+            self.replace_other_ownership.set(False)
+        player_frame, self.player_owner_text = self.base_info_box(self.body, "Current Player Info")
+        player_frame.pack(fill="x", pady=(8, 0))
+        self._set_text(self.player_owner_text, self.ownership_metadata_display(self.player_profile))
+
+        self.ownership_controls(show_replacement=True)
+        if not self.player_profile:
+            self.replace_ownership_button.state(["disabled"])
+            self.replace_ownership_button.configure(
+                text="Replace other players’ ownership information with my ownership information "
+                     "(unavailable: current player could not be identified)")
         self.navigation(self.show_bases, "Choose output and export", self.export)
+
+    def target_record(self):
+        return get_at(self.destination_save, self.target.path)
 
     def export(self):
         previous = None
@@ -336,8 +454,14 @@ class Wizard:
             self.root.update_idletasks()
             save, base, _ = replicate(self.destination_save, self.target.path, self.source_record)
             options = self.ownership_options()
+            player_ids = getattr(self, "player_ids", save_player(self.destination_save))
+            player_profile = getattr(self, "player_profile", current_player_profile(self.destination_save))
+            base_ownership, _ = classify(base, owner_fields(base), player_ids)
             if options.enabled:
-                base = export_record(base, save_player(self.destination_save), options)
+                base = export_record(base, player_ids, options)
+            replacement = getattr(self, "replace_other_ownership", None)
+            if replacement is not None and replacement.get() and base_ownership == OTHER:
+                base = replace_ownership(base, player_profile)
             write_outputs({json_path: serialize_json(save), base_path: serialize_json(base)})
         except OutputExistsError as exc:
             self.root.configure(cursor="")
