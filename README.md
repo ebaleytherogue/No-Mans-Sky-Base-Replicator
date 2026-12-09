@@ -1,6 +1,6 @@
 # No-Man's-Sky-Base-Replicator
 
-See walkthrough video at https://youtu.be/126goAJrKmM 
+See walkthrough video at https://youtu.be/126goAJrKmM The video pre-dates the addition of the Base Reports features, the Preferences menu item, and a few other things, but you'll get the gist. Now go git it! Aight.
 
 Copy construction between No Man’s Sky planetary bases, archive complete base records, or shelve construction behind a small placeholder and restore it later. Replication replaces the destination’s object list while preserving its location and base metadata. The app works on NMSE exports and writes new files.
 
