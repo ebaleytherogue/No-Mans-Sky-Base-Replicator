@@ -662,7 +662,11 @@ def build_teleporter_lookup(data):
         ua = node.get("UniverseAddress", {}) or {}
         ga = ua.get("GalacticAddress", {}) or {}
 
+        # RealityIndex is the galaxy discriminator. Without it, systems that
+        # share the same voxel/system/planet coordinates across galaxies collide.
+        reality_index = parse_saved_integer(ua.get("RealityIndex"))
         key = (
+            reality_index,
             ga.get("VoxelX"),
             ga.get("VoxelY"),
             ga.get("VoxelZ"),
@@ -671,7 +675,7 @@ def build_teleporter_lookup(data):
         )
 
         lookup[key].append({
-            "reality_index": ua.get("RealityIndex"),
+            "reality_index": reality_index,
             "teleporter_name": str(node.get("Name", "")).strip(),
             "teleporter_coordinates": format_planetary_coordinates_from_world_position(node.get("Position")),
             "is_favourite": bool(node.get("IsFavourite", False)),
@@ -827,7 +831,10 @@ def extract_base_rows(data):
         first_object_coordinates = format_planetary_coordinates_from_world_position(coords["first_object_world_pos"])
         reference_coordinates = computer_coordinates or base_position_coordinates or first_object_coordinates
 
+        # Persistent base GalacticAddress packs the same galaxy discriminator
+        # into its byte labeled Unknown by the decoder.
         key = (
+            decoded["Unknown"],
             decoded["VoxelX"],
             decoded["VoxelY"],
             decoded["VoxelZ"],
