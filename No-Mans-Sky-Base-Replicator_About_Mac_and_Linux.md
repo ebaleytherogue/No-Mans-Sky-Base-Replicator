@@ -8,6 +8,8 @@ The wizard can archive a copy of a base, archive and remove it from an exported 
 
 These workflows use the Tkinter wizard in `wizard.py`. Running it from source requires Python with Tkinter and a graphical desktop. The packaged executable is built for Windows, and the source wizard is unverified on macOS and Linux.
 
+The new **Browse and Preview Bases** and embedded 3D preview features additionally require PySide6 with Qt WebEngine and a compatible graphical desktop. These viewer features are not verified on macOS or Linux. The command-line operations described below still use only the Python standard library and do not need the viewer dependencies.
+
 ## macOS · Terminal
 
 Use an existing Python 3.10 or later interpreter if available. Check it with `python3 --version`. Otherwise, with Homebrew installed, use:

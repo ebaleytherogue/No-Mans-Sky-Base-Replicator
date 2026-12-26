@@ -85,12 +85,15 @@ class OwnershipReportTests(unittest.TestCase):
     def test_bundled_nmse_exports_decode_integer_and_hex_addresses(self):
         archive = Path(__file__).resolve().parents[1] / 'Base_Replicator_Base_Templates.zip'
         with ZipFile(archive) as bundle:
-            for name in bundle.namelist():
-                if name.endswith('.nmsbase'):
-                    (self.folder / Path(name).name).write_bytes(bundle.read(name))
+            exports = [name for name in bundle.namelist() if name.endswith('.nmsbase')]
+            for name in exports:
+                (self.folder / Path(name).name).write_bytes(bundle.read(name))
         output, count, issues = generate_ownership_report(self.folder, NOW)
-        self.assertEqual((count, issues), (3, 0))
-        first, _, last = self.read_rows(output)
+        self.assertEqual((count, issues), (len(exports), 0))
+        rows = self.read_rows(output)
+        # Preserve the known address fixtures even when other templates are added or renamed.
+        first = next(row for row in rows if row['Raw galactic address (GalacticAddress)'].endswith('0x2021060818869E'))
+        last = next(row for row in rows if row['Raw galactic address (GalacticAddress)'] == "'4534506301727717")
         self.assertEqual(first['Galaxy index (RealityIndex)'], '6')
         self.assertEqual(first['Galaxy name'], 'Budullangr')
         self.assertEqual(first['Portal address (hex glyphs)'], "'20210818869E")

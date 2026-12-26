@@ -2,11 +2,15 @@
 from pathlib import Path
 from datetime import datetime
 import os
+import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from archive_ui import ArchiveUI
+from archive import archive_candidates
 from base_file_ui import gamesave_base_report, inspect_file, ownership_report, strip_folder
+from base_preview import (MODELS, PreviewEntry, REPLICATE, INSPECT, ARCHIVE, RESTORE, PLACEHOLDER,
+                          file_entry, folder_entries, gamesave_entries, library_entries)
 from base_files import OwnershipOptions, replace_ownership
 from duplicate_base_ui import DuplicateBaseUI
 from bulk_export import (ALL, OTHER, current_player_profile, default_folder, export_bases,
@@ -40,6 +44,8 @@ class Wizard:
         self.remove_others = tk.BooleanVar(value=False)
         self.replace_other_ownership = tk.BooleanVar(value=False)
         self.preferences = Preferences(root)
+        self.preview_windows = None
+        root.protocol('WM_DELETE_WINDOW', self.close)
         self.archive = ArchiveUI(self)
         self.duplicate_base_ui = DuplicateBaseUI(self)
         menu = tk.Menu(root)
@@ -66,6 +72,7 @@ class Wizard:
     def show_workflow(self):
         self.page("Choose a Workflow", "Select the base management operation you wish to perform.")
         workflows = (
+            ("Browse and Preview Bases", self.show_explorer),
             ("Replicate a Base", self.show_replication_method),
             ("Archive, Shelve, and Restore", self.archive.open),
             ("Bulk Base Export", self.show_bulk_export),
@@ -77,6 +84,163 @@ class Wizard:
         )
         for label, command in workflows:
             ttk.Button(self.body, text=label, command=command).pack(fill="x", ipady=5, pady=(0, 6))
+
+    def close(self):
+        if self.preview_windows is not None:
+            self.preview_windows.close()
+        self.preferences.close()
+
+    def open_previews(self, entries, *, explorer=False, title='3D Base Viewer'):
+        if not entries:
+            messagebox.showinfo('No bases', 'No recognized bases are available to preview.', parent=self.root)
+            return
+        try:
+            if self.preview_windows is None:
+                from preview_session import PreviewWindows
+                self.preview_windows = PreviewWindows(self.root)
+            self.preview_windows.open(entries, self.preferences.folder(MODELS),
+                                      self.queue_handoff if explorer else None, title)
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            messagebox.showerror('3D viewer unavailable', f'{exc}\n\nInstall the viewer dependencies or use the current portable build.',
+                                 parent=self.root)
+
+    def preview_base(self, record, source=None, title='3D Base Viewer'):
+        if record is None:
+            messagebox.showinfo('Choose a base', 'Highlight a base first.', parent=self.root)
+            return
+        self.open_previews([PreviewEntry(record, Path(source or 'Selected base'))], title=title)
+
+    def preview_picker(self, picker, bases, save, path, title='3D Base Viewer'):
+        index = picker.current()
+        self.preview_base(get_at(save, bases[index].path) if index >= 0 else None, path, title)
+
+    def show_explorer(self):
+        self.page('Browse and Preview Bases', 'Choose a source to explore. Previewing does not modify any files.')
+        for text, kind in (('Single base file (.nmsbase)', 'file'), ('Folder of base files', 'folder'),
+                           ('Gamesave JSON file', 'gamesave'), ('Configured Archived Bases', 'Archived_Bases'),
+                           ('Configured Shelved Bases', 'Shelved_Bases'), ('Configured Placeholder Bases', 'Placeholder_Bases')):
+            ttk.Button(self.body, text=text, command=lambda k=kind: self.choose_explorer_source(k)).pack(
+                fill='x', ipady=5, pady=(0, 6))
+        self.navigation(self.show_workflow, back_label='Return to Workflows')
+
+    def choose_explorer_source(self, kind):
+        try:
+            errors = []
+            if kind == 'gamesave':
+                path = filedialog.askopenfilename(parent=self.root, title='Choose a gamesave to browse',
+                                                  initialdir=self.initial_gamesave_folder(),
+                                                  filetypes=[('Gamesave JSON', '*.json')])
+                if not path:
+                    return
+                entries = gamesave_entries(path)
+                self.preferences.remember(GAMESAVES, Path(path).parent)
+            elif kind == 'file':
+                path = filedialog.askopenfilename(parent=self.root, title='Choose a base to preview',
+                                                  initialdir=self.last_load_directory,
+                                                  filetypes=[('Base export', '*.nmsbase')])
+                if not path:
+                    return
+                entries = [file_entry(path)]
+                self.last_load_directory = Path(path).parent
+            elif kind == 'folder':
+                path = filedialog.askdirectory(parent=self.root, initialdir=self.last_load_directory)
+                if not path:
+                    return
+                entries, errors = folder_entries(path)
+                self.last_load_directory = Path(path)
+            else:
+                entries, errors = library_entries(self.preferences.folder(kind), kind)
+            if errors:
+                messagebox.showwarning('Some bases could not be read', '\n'.join(errors[:10]) +
+                                       (f'\n…and {len(errors)-10} more.' if len(errors) > 10 else ''), parent=self.root)
+            self.open_previews(entries, explorer=True, title='Browse and Preview Bases')
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror('Could not browse bases', str(exc), parent=self.root)
+
+    def queue_handoff(self, entry, action, window):
+        def send():
+            from preview_session import activate_foreground
+            # Restore and activate the main app before any owned file or confirmation dialog opens.
+            if self.root.state() in ('iconic', 'withdrawn'):
+                self.root.deiconify()
+            self.root.lift()
+            target = self.root.grab_current() or self.root
+            if target is not self.root:
+                target.lift()
+            activate_foreground(target.winfo_id())
+            target.focus_set()
+            if not self.send_to_workflow(entry, action):
+                try:
+                    window.raise_()
+                except RuntimeError:
+                    pass  # The explorer may have closed during the destination dialog.
+        self.root.after_idle(send)
+
+    def send_to_workflow(self, entry, action):
+        if action not in entry.actions:
+            return
+        modal = self.root.grab_current()
+        if modal is not None:
+            messagebox.showinfo('Finish current dialog', 'Close the current workflow dialog before sending a base.',
+                                parent=modal)
+            return
+        self.root.lift()
+        if self.body.winfo_children()[0].cget('text') not in ('Choose a Workflow', 'Browse and Preview Bases'):
+            if not messagebox.askyesno('Change workflow?', 'Leave the current workflow and use this base instead?',
+                                        parent=self.root):
+                return
+        try:
+            source_data = entry.recheck()
+            if action == INSPECT:
+                inspect_file(self, entry.source)
+                return True
+            if action == ARCHIVE:
+                bases = archive_candidates(source_data)
+                index = next((i for i,b in enumerate(bases) if b.path == entry.path), None)
+                if index is None:
+                    raise ReplicationError('This base is not eligible for archive or shelving.')
+                self.archive.start_loaded(entry.source, source_data, bases, {index})
+                return True
+            chosen = filedialog.askopenfilename(parent=self.root, title='Choose destination gamesave JSON',
+                                                initialdir=str(entry.source.parent) if entry.kind == 'gamesave'
+                                                else self.initial_gamesave_folder(),
+                                                initialfile=entry.source.name if entry.kind == 'gamesave' else '',
+                                                filetypes=[('Gamesave JSON', '*.json')])
+            if not chosen:
+                return
+            destination = Path(chosen).resolve()
+            if destination.suffix.casefold() != '.json':
+                raise ReplicationError('Choose a gamesave .json export.')
+            same = entry.kind == 'gamesave' and destination.samefile(entry.source)
+            dest_data = source_data if same else load_json(destination)
+            if action == REPLICATE:
+                source_bases = find_bases(source_data) if entry.kind == 'gamesave' else []
+                dest_bases = find_bases(dest_data)
+                source_index = next((i for i,b in enumerate(source_bases) if b.path == entry.path), None)
+                if not dest_bases or (entry.kind == 'gamesave' and source_index is None) or (same and len(dest_bases) < 2):
+                    raise ReplicationError('The selected source or a distinct destination base is not available.')
+                self.mode.set(0 if same else 1 if entry.kind == 'gamesave' else 2)
+                self.source_path, self.destination_path = entry.source, destination
+                self.source.set(str(entry.source))
+                self.destination.set(str(destination))
+                self.source_data, self.destination_save = source_data, dest_data
+                self.source_bases, self.destination_bases = source_bases, dest_bases
+                self.source_record = entry.record
+                self.remember_loaded_path(self.destination, destination)
+                self.show_bases()
+                if source_index is not None:
+                    self.source_picker.current(source_index)
+                    self.source_picker.event_generate('<<ComboboxSelected>>')
+            elif action == RESTORE:
+                self.archive.start_loaded(destination, dest_data, archive_candidates(dest_data), restore=entry.stored)
+            elif action == PLACEHOLDER:
+                candidates = archive_candidates(dest_data)
+                if not candidates:
+                    raise ReplicationError('No eligible planetary bases are available to shelve in that gamesave.')
+                self.archive.start_loaded(destination, dest_data, candidates, placeholder=entry)
+            return True
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror('Could not send base to workflow', str(exc), parent=self.root)
 
     def show_replication_method(self):
         self.page("1 of 4  |  Choose replication method",
@@ -329,12 +493,19 @@ class Wizard:
         except (OSError, ValueError) as exc:
             messagebox.showerror("Could not load inputs", str(exc), parent=self.root)
 
-    def base_picker(self, label, bases):
+    def base_picker(self, label, bases, preview=None):
         ttk.Label(self.body, text=label).pack(anchor="w", pady=(8, 3))
         choices = [f"{index}. {base.name}  |  {base.count} objects  |  {base.address}"
                    for index, base in enumerate(bases, 1)]
-        picker = ttk.Combobox(self.body, values=choices, state="readonly")
-        picker.pack(fill="x")
+        row = ttk.Frame(self.body)
+        row.pack(fill="x")
+        picker = ttk.Combobox(row, values=choices, state="readonly")
+        picker.pack(side='left', fill="x", expand=True)
+        if preview:
+            button = ttk.Button(row, text='Preview Base', command=lambda: preview(picker))
+            button.pack(side='right', padx=(8,0))
+            button.state(['disabled'])
+            picker.bind('<<ComboboxSelected>>', lambda _: button.state(['!disabled']), add='+')
         return picker
 
     def base_info_box(self, parent, title):
@@ -351,9 +522,13 @@ class Wizard:
         if self.mode.get() == 2:
             name = self.source_record.get("Name") or self.source_path.stem
             ttk.Label(self.body, text=f"Source  •  {name}").pack(anchor="w")
+            ttk.Button(self.body, text='Preview Base', command=lambda: self.preview_base(
+                self.source_record, self.source_path, 'Source Base Preview')).pack(anchor='w')
         else:
-            self.source_picker = self.base_picker("Source base", self.source_bases)
-        self.target_picker = self.base_picker("Destination base", self.destination_bases)
+            self.source_picker = self.base_picker("Source base", self.source_bases, lambda picker:
+                self.preview_picker(picker, self.source_bases, self.source_data, self.source_path, 'Source Base Preview'))
+        self.target_picker = self.base_picker("Destination base", self.destination_bases, lambda picker:
+            self.preview_picker(picker, self.destination_bases, self.destination_save, self.destination_path, 'Destination Base Preview'))
 
         info = ttk.Frame(self.body)
         info.pack(fill="x", pady=(9, 0))
@@ -380,8 +555,8 @@ class Wizard:
             self._set_text(self.target_owner_text, value)
 
         if self.mode.get() != 2:
-            self.source_picker.bind("<<ComboboxSelected>>", update_source_info)
-        self.target_picker.bind("<<ComboboxSelected>>", update_target_info)
+            self.source_picker.bind("<<ComboboxSelected>>", update_source_info, add='+')
+        self.target_picker.bind("<<ComboboxSelected>>", update_target_info, add='+')
         update_source_info()
         update_target_info()
         self.bulk_export_buttons(lambda mode: self.run_bulk_export(
@@ -411,6 +586,12 @@ class Wizard:
                    f"Destination address: {self.target.address}\n\n"
                    "Two new files will be created: a full gamesave and a replacement base export.")
         ttk.Label(self.body, text=summary, wraplength=630, justify="left").pack(anchor="w")
+        previews = ttk.Frame(self.body)
+        previews.pack(fill='x')
+        ttk.Button(previews, text='Preview Source Base', command=lambda: self.preview_base(
+            self.source_record, self.source_path, 'Source Base Preview')).pack(side='left')
+        ttk.Button(previews, text='Preview Destination Base', command=lambda: self.preview_base(
+            self.target_record(), self.destination_path, 'Destination Base Preview')).pack(side='left', padx=8)
         self.player_profile = current_player_profile(self.destination_save)
         self.player_ids = save_player(self.destination_save)
         if not self.player_profile:
@@ -492,6 +673,9 @@ class Wizard:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == '--preview-child':
+        from preview_window import main as preview_main
+        sys.exit(preview_main(*sys.argv[2:]))
     root = tk.Tk()
     Wizard(root)
     root.mainloop()

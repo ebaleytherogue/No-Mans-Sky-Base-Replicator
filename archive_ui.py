@@ -19,6 +19,7 @@ class ArchiveUI:
         self.body = wizard.body
         self.folders = {name: tk.StringVar() for name in
                         ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases')}
+        self.handoff_placeholder = None
         self.refresh_folders()
 
     def refresh_folders(self):
@@ -62,12 +63,25 @@ class ArchiveUI:
             self.source = path
             self.bases = archive_candidates(self.save)
             self.selected = set()
+            self.handoff_placeholder = None
             if restoring:
                 self.catalog()
             else:
                 self.select_bases()
         except (OSError, ValueError) as exc:
             self.error(exc)
+
+    def start_loaded(self, path, save, bases, selected=None, restore=None, placeholder=None):
+        """Use the already-revalidated explorer selection, without a second file picker."""
+        self.wizard.destination.set(str(path))
+        self.wizard.remember_loaded_path(self.wizard.destination, path)
+        self.source, self.save, self.bases = path, save, bases
+        self.selected = set(selected or ())
+        self.handoff_placeholder = placeholder
+        if restore is not None:
+            self.restore_options(restore)
+        else:
+            self.select_bases()
 
     def table(self, columns):
         row = ttk.Frame(self.body)
@@ -149,11 +163,19 @@ class ArchiveUI:
         buttons.pack(fill='x', pady=(8, 0))
         ttk.Button(buttons, text='Select Matches', command=select_matches).pack(side='left')
         ttk.Button(buttons, text='Clear Current Selections', command=clear).pack(side='left', padx=8)
+        def preview():
+            row = tree.selection()
+            if row:
+                self.wizard.preview_base(get_at(self.save, self.bases[int(row[0])].path), self.source)
+            else:
+                self.wizard.preview_base(None)
+        ttk.Button(buttons, text='Preview Highlighted Base', command=preview).pack(side='left')
         pattern.trace_add('write', update)
         update()
         self.wizard.bulk_export_buttons(lambda mode: self.wizard.run_bulk_export(
             self.save, self.source, mode, self.select_bases))
-        self.wizard.navigation(self.open, 'Choose action', self.choose_action)
+        self.wizard.navigation(self.open, 'Choose action', lambda: self.choose_action(
+            initial_action='shelve' if self.handoff_placeholder else 'export'))
 
     def choose_action(self, initial_action='export', prompt_missing=True):
         if not self.selected:
@@ -186,6 +208,19 @@ class ArchiveUI:
         picker.pack(fill='x')
         if templates:
             picker.current(0)
+            if self.handoff_placeholder:
+                matched = next((i for i,t in enumerate(templates)
+                                if t.path.resolve() == self.handoff_placeholder.source
+                                and t.record == self.handoff_placeholder.record), None)
+                if matched is not None:
+                    picker.current(matched)
+                else:
+                    picker.set('')
+                    ttk.Label(folder_panel, text='The sent placeholder changed or is no longer in the configured folder. Choose again.',
+                              wraplength=630).pack(anchor='w')
+            ttk.Button(folder_panel, text='Preview Placeholder', command=lambda: self.wizard.preview_base(
+                templates[picker.current()].record if picker.current() >= 0 else None,
+                templates[picker.current()].path if picker.current() >= 0 else None)).pack(anchor='w')
         else:
             picker.configure(state='disabled')
             ttk.Label(folder_panel,
@@ -203,6 +238,8 @@ class ArchiveUI:
         base_choices = [f'{base.name}  |  {base.count} objects  |  {base.address}' for base in self.bases]
         base_picker = ttk.Combobox(gamesave_panel, values=base_choices, state='readonly')
         base_picker.pack(fill='x')
+        ttk.Button(gamesave_panel, text='Preview Placeholder', command=lambda: self.wizard.preview_picker(
+            base_picker, self.bases, self.save, self.source)).pack(anchor='w')
         ttk.Label(gamesave_panel,
                   text='The chosen base supplies construction only; its own name, owner, and location are not copied.',
                   wraplength=630).pack(anchor='w', pady=(5, 0))
@@ -375,6 +412,9 @@ class ArchiveUI:
 
         pattern.trace_add('write', update)
         update()
+        ttk.Button(self.body, text='Preview Highlighted Base', command=lambda: self.wizard.preview_base(
+            entries[int(tree.selection()[0])].record if tree.selection() else None,
+            entries[int(tree.selection()[0])].path if tree.selection() else None)).pack(anchor='w', pady=4)
         self.wizard.navigation(self.open, 'Choose destination', pick)
 
     def restore_options(self, entry):
@@ -384,7 +424,20 @@ class ArchiveUI:
         another = tk.BooleanVar(value=False)
         ttk.Radiobutton(self.body, text='Restore to original location', variable=another, value=False).pack(anchor='w')
         ttk.Radiobutton(self.body, text='Restore to another location', variable=another, value=True).pack(anchor='w')
-        picker = self.wizard.base_picker('Destination for restore to another location', self.bases)
+        ttk.Button(self.body, text='Preview Stored Base', command=lambda: self.wizard.preview_base(
+            entry.record, entry.path)).pack(anchor='w')
+        picker = self.wizard.base_picker('Destination for restore to another location', self.bases,
+                                        lambda p: self.wizard.preview_picker(p, self.bases, self.save, self.source))
+        def preview_original():
+            try:
+                existing = original_destination(self.save, entry)
+                if existing is None:
+                    messagebox.showinfo('Original location', 'No existing base at the original location.', parent=self.root)
+                else:
+                    self.wizard.preview_base(get_at(self.save, existing.path), self.source)
+            except (OSError, ValueError) as exc:
+                self.error(exc)
+        ttk.Button(self.body, text='Preview Original Destination', command=preview_original).pack(anchor='w')
 
         def run():
             target = None

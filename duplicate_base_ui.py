@@ -10,6 +10,7 @@ from duplicate_base_repair import (analyze_gamesave, repair_gamesave,
                                    write_analysis_reports, write_repair_outputs)
 from preferences import DUPE_REPAIR_FOLDER, GAMESAVES
 from replicator import ReplicationError, load_json
+from base_preview import PreviewEntry
 
 
 class DuplicateBaseUI:
@@ -61,7 +62,19 @@ class DuplicateBaseUI:
         ttk.Button(actions, text="Select all recommended", command=self.select_recommended).pack(side="left")
         ttk.Button(actions, text="Clear repair selections", command=self.clear_selections).pack(side="left", padx=6)
         ttk.Button(actions, text="Create repaired copy", command=self.repair).pack(side="right")
+        ttk.Button(self.wizard.body, text='Preview Records in Highlighted Group', command=self.preview_selected).pack(anchor='w')
         self.wizard.navigation(self.wizard.show_workflow, back_label="Return to Workflows")
+
+    def preview_selected(self):
+        index = self._selected_index()
+        if index is None:
+            messagebox.showinfo('Choose a finding', 'Highlight a finding to preview its records.', parent=self.root)
+            return
+        finding = self.findings[index]
+        entries = [PreviewEntry(member.record, self.source_path, path=(member.index,))
+                   for member in finding.members
+                   if isinstance(member.record, dict) and isinstance(member.record.get('Objects'), list)]
+        self.wizard.open_previews(entries, title='Duplicate Base Records')
 
     def browse(self):
         initial = self.wizard.preferences.folder(GAMESAVES)
@@ -164,6 +177,8 @@ class DuplicateBaseUI:
         buttons.pack(fill="x", padx=14, pady=(4, 14))
         ttk.Button(buttons, text="Select for repair", command=approve).pack(side="right")
         ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right", padx=8)
+        ttk.Button(buttons, text='Preview Base', command=lambda: self.wizard.preview_base(
+            next(m.record for m in finding.members if m.index == choice.get()), self.source_path)).pack(side='left')
 
     def _refresh_row(self, index):
         finding = self.findings[index]

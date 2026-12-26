@@ -2,6 +2,10 @@
 
 By ebaleytherogue
 
+## Explore Base Collections Before Importing or Restoring
+
+Use **Browse and Preview Bases** to visually identify a base in a gamesave, a folder of exported bases, or the configured archive, shelf and placeholder libraries. The read-only 3D viewer supports Points and optional Shapes using an existing Aligner-compatible model folder. Look at source and destination constructions in independent windows before deciding to replicate, archive, shelve or restore. Use **Send Base to Workflow** for compatible operations; the source record is carried forward without creating an intermediate base export or changing the save. On Windows the Replicator and its dialogs move to the foreground, while the viewer remains open with its current selection and view. You still choose any remaining destinations and review the normal confirmations. Canceling the handoff returns focus to the viewer.
+
 ## Copying a Base to Another Location in the 256 Galaxies
 
 Bases can be copied to any location, whether the same planet as the original, another planet in that system, another system in that galaxy, or anywhere in the other 255 galaxies.

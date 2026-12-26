@@ -1,0 +1,208 @@
+"""Read-only embedded Qt viewer in an isolated companion process."""
+from html import escape
+from multiprocessing.connection import Client
+from PySide6.QtCore import QBuffer, QIODevice, Qt, QUrl, QTimer
+from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineUrlRequestInterceptor,
+                                     QWebEngineUrlRequestJob, QWebEngineUrlScheme,
+                                     QWebEngineUrlSchemeHandler)
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QPushButton, QSplitter, QTextEdit,
+                               QVBoxLayout, QWidget)
+
+from preview_session import activate_foreground, allow_foreground, receive, send
+
+SCHEME = b'nms-preview'
+VIEWER = QUrl('nms-preview://viewer/index.html')
+
+
+class ViewerRequests(QWebEngineUrlRequestInterceptor):
+    def interceptRequest(self, request):
+        if request.requestUrl() != VIEWER:
+            request.block(True)
+
+
+class ViewerContent(QWebEngineUrlSchemeHandler):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.html = b'<!doctype html><title>Choose a base</title><p>Choose a base to preview.</p>'
+
+    def requestStarted(self, job):
+        if job.requestUrl() != VIEWER:
+            job.fail(QWebEngineUrlRequestJob.Error.RequestDenied)
+            return
+        buffer = QBuffer(job)
+        buffer.setData(self.html)
+        buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        job.reply(b'text/html', buffer)
+
+
+class ViewerPage(QWebEnginePage):
+    def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
+        return is_main_frame and url == VIEWER
+
+    def createWindow(self, window_type):
+        return None
+
+
+class PreviewWindow(QMainWindow):
+    def __init__(self, conn, entries, handoff=False, title='3D Base Viewer', parent_pid=None):
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setWindowTitle(f'NMS Base Replicator — {title}')
+        self.resize(1370 if handoff else 1040, 780)
+        self.setMinimumSize(650, 410)
+        self.entries = entries
+        self.conn = conn
+        self.handoff = handoff
+        self.parent_pid = parent_pid
+        self.current = None
+        # Off-the-record profile parented to the application, explicitly block all other requests.
+        self.profile = QWebEngineProfile(QApplication.instance())
+        self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
+        self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies)
+        self.requests = ViewerRequests(self.profile)
+        self.profile.setUrlRequestInterceptor(self.requests)
+        self.content = ViewerContent(self.profile)
+        self.profile.installUrlSchemeHandler(SCHEME, self.content)
+        self.profile.downloadRequested.connect(lambda request: request.cancel())
+        self.view = QWebEngineView(self)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.page = ViewerPage(self.profile, self.view)
+        self.view.setPage(self.page)
+        self.view.loadFinished.connect(self.loaded)
+        self.destroyed.connect(self.profile.deleteLater)
+        if title == 'Browse and Preview Bases' or len(entries) > 1:
+            split = QSplitter(Qt.Orientation.Horizontal)
+            left = QWidget()
+            layout = QVBoxLayout(left)
+            self.filter = QLineEdit()
+            self.filter.setPlaceholderText('Filter bases by name, address, or filename…')
+            self.filter.textChanged.connect(self.filter_items)
+            layout.addWidget(self.filter)
+            self.list = QListWidget()
+            for i, entry in enumerate(entries):
+                item = QListWidgetItem(entry['label'])
+                item.setData(Qt.ItemDataRole.UserRole, i)
+                self.list.addItem(item)
+            self.list.currentItemChanged.connect(self.choose)
+            layout.addWidget(self.list, 2)
+            self.details = QTextEdit()
+            self.details.setReadOnly(True)
+            layout.addWidget(self.details, 1)
+            if handoff:
+                self.actions = QComboBox()
+                self.send = QPushButton('Send Base to Workflow…')
+                self.send.setEnabled(False)
+                self.send.clicked.connect(self.send_selected)
+                layout.addWidget(self.actions)
+                layout.addWidget(self.send)
+            split.addWidget(left)
+            split.addWidget(self.view)
+            split.setSizes([350, 1020])
+            split.setStretchFactor(1, 1)
+            self.setCentralWidget(split)
+            if entries:
+                self.list.setCurrentRow(0)
+        else:
+            self.setCentralWidget(self.view)
+            if entries:
+                self.show_entry(0)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start(50)
+
+    def loaded(self, ok):
+        if not ok:
+            self.statusBar().showMessage('Preview could not load. Close and reopen this window.')
+
+    def filter_items(self, text):
+        needle = text.strip().casefold()
+        for index, entry in enumerate(self.entries):
+            item = self.list.item(index)
+            item.setHidden(needle not in entry['search'].casefold())
+        item = self.list.currentItem()
+        if item and item.isHidden():
+            self.list.setCurrentRow(-1)
+        if self.list.currentItem() is None:
+            for index in range(self.list.count()):
+                if not self.list.item(index).isHidden():
+                    self.list.setCurrentRow(index)
+                    break
+
+    def choose(self, item, previous=None):
+        if item is None or item.isHidden():
+            self.current = None
+            self.details.clear()
+            if self.handoff:
+                self.actions.clear()
+                self.send.setEnabled(False)
+            self.content.html = b'<!doctype html><p>No matching base selected.</p>'
+            self.view.load(VIEWER)
+            return
+        index = item.data(Qt.ItemDataRole.UserRole)
+        entry = self.entries[index]
+        self.show_entry(index)
+        if self.handoff:
+            self.actions.clear()
+            self.actions.addItems(entry['actions'])
+            self.send.setEnabled(bool(entry['actions']))
+
+    def show_entry(self, index):
+        self.current = index
+        if hasattr(self, 'details'):
+            self.details.setPlainText('Loading preview…')
+        self.statusBar().showMessage('Loading preview…')
+        self.content.html = b'<!doctype html><p>Loading preview...</p>'
+        self.view.load(VIEWER)
+        try:
+            send(self.conn, {'kind': 'select', 'index': index})
+        except (OSError, EOFError):
+            self.close()
+
+    def poll(self):
+        try:
+            while self.conn.poll():
+                message = receive(self.conn)
+                if message.get('kind') == 'raise':
+                    if self.isMinimized():
+                        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+                    self.raise_()
+                    self.activateWindow()
+                    activate_foreground(int(self.winId()))
+                elif message.get('index') == self.current:
+                    if message.get('kind') == 'preview':
+                        self.content.html = message['html'].encode('utf-8')
+                        self.statusBar().showMessage(message['status'])
+                    elif message.get('kind') == 'error':
+                        self.content.html = ('<!doctype html><p>' + escape(message['details']) + '</p>').encode('utf-8')
+                        self.statusBar().showMessage('This base could not be rendered.')
+                    else:
+                        continue
+                    if hasattr(self, 'details'):
+                        self.details.setPlainText(message['details'])
+                    self.view.load(VIEWER)
+        except (OSError, EOFError, ValueError):
+            self.close()
+
+    def send_selected(self):
+        if self.current is not None and self.actions.currentText() in self.entries[self.current]['actions']:
+            try:
+                # Grant permission while this viewer still owns the user's click.
+                allow_foreground(self.parent_pid)
+                send(self.conn, {'kind': 'handoff', 'index': self.current, 'action': self.actions.currentText()})
+            except (OSError, EOFError):
+                self.close()
+
+
+def main(family, address, key):
+    with Client(address, family=family, authkey=bytes.fromhex(key)) as conn:
+        initial = receive(conn)
+        scheme = QWebEngineUrlScheme(SCHEME)
+        scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
+        QWebEngineUrlScheme.registerScheme(scheme)
+        app = QApplication(['NMS Base Replicator Viewer'])
+        window = PreviewWindow(conn, initial['entries'], initial['handoff'], initial['title'], initial['parent_pid'])
+        window.show()
+        send(conn, {'kind': 'ready'})
+        return app.exec()

@@ -11,6 +11,36 @@ project.
 ### Windows App Launch Screen
 ![NMS Base Replicator v1.3.0 — Workflow Selection Screen](NMS%20Base%20Replicator_Launch_Screen_v1.3.0_%202026-12-25%20221747.png)
 
+The screenshot shows the previous v1.3.0 launch screen. The current screen adds **Browse and Preview Bases** at the top.
+
+## 3D Base Viewer and Base Explorer
+
+Choose **Browse and Preview Bases** to explore a single `.nmsbase` file, a folder of exports (not recursive), a gamesave JSON, or one of the configured Archived, Shelved and Placeholder Bases libraries. Stored archive and shelf entries require their matching archive sidecar for catalog-based restoration. Filter the list by name, address or filename, then select a record to see its construction, saved object count, ownership, base type, source, galaxy and model coverage.
+
+Independent, resizable viewer windows can also be opened from highlighted source/destination bases in replication (including review), archive/shelve selections and placeholders, stored restore entries and destinations, inspection, and duplicate-base finding records. Opening or closing a preview does not alter the workflow selection or apply a repair. More than one viewer window can remain open.
+
+- **Points** works without a model pack. **Shapes** is enabled only when the selected base has at least one usable matching mesh; other objects remain points. Invalid object positions are skipped and the saved entry count is retained. The renderer limits mesh geometry for large bases.
+- Orbit/reset, pan, zoom, fit, Top, Front and Side views are available. Drag with the left mouse button to orbit and right-drag or Shift-drag to pan. Click a part or use its ID or saved index to find and focus it. Use the elevation controls to highlight the lowest/highest part origins, and use the adjustable ground and lower reference planes as visual guides.
+- Hide electrical/supply connections or electrical logic objects independently. These are view-only filters. There are no construction editing, alignment or adjusted-base export controls. Terrain, textures and lighting are not reproduced.
+
+Under **File > Preferences**, set **3D object models location** to the root of an existing Aligner-compatible model pack containing `manifest.json`; both applications may reference the same folder. No model pack or Aligner installation is required for Points. The viewer reads the models without modifying them; an absent, invalid or incompatible manifest falls back to Points. See [viewer licensing and model attribution](VIEWER-LICENSING.md).
+
+### Send Base to Workflow
+
+The standalone explorer's **Send Base to Workflow…** choices are deliberately limited to operations compatible with that source:
+
+| Selected source | Available handoff |
+|---|---|
+| Individual export or export-folder entry with a galactic address | Replicate; Inspect or Repair |
+| Recognizable export without a galactic address | Inspect or Repair only |
+| Gamesave base | Replicate; Archive or Shelve if eligible for that planetary-base workflow |
+| Configured archive or shelf catalog record | Replicate; Inspect or Repair; Restore (regular, non-experimental entries only) |
+| Valid configured placeholder | Replicate; Inspect or Repair; Use as Shelving Placeholder |
+
+For replication choose the destination gamesave (the same or a different save for a gamesave source); the source is preselected by exact record path or export file. For archive/shelve the selected gamesave base is checked; for restore choose the destination gamesave and then the original or another location. For a placeholder choose the gamesave and the target bases, then the transmitted placeholder is preselected at shelving review if unchanged and still in the configured folder. Inspection opens the selected export directly. Files that have changed since browsing are rejected for handoff. All existing destination validation, ownership preservation, confirmation, and new-output requirements still apply. On Windows, sending a base brings the Replicator and its workflow dialogs to the foreground without closing the explorer or resetting its current view. Canceling the handoff returns focus to the open explorer. Report and bulk export operations remain their own folder/save workflows and are not individual-base handoffs.
+
+The renderer runs offline in an isolated embedded Qt WebEngine companion process; it receives only preview data through local process communication and cannot write your base or gamesave. If it cannot start, the main wizard remains available.
+
 ## Bulk base export
 
 Open **Bulk Base Export** and choose a full NMSE gamesave JSON export. The same commands are available on the loaded base selection screens. Both commands use the full gamesave and process bases in their saved order.

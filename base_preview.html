@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Read-only 3D Base Viewer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#e6edf5;font:14px system-ui}main{display:grid;grid-template-columns:260px 1fr;height:100vh}aside{padding:15px;overflow:auto;background:#182430}h1{font-size:20px;margin:0 0 8px}small,p{color:#b2c4d3}button,select,input{font:inherit;color:inherit;background:#273b4b;border:1px solid #698091;border-radius:5px;padding:6px;max-width:100%}button{cursor:pointer;margin:3px 0}button:disabled,option:disabled{opacity:.45}label{display:block;margin:7px 0}select,input[type=search]{width:100%}input[type=number]{width:100px}fieldset{margin:10px 0;border:1px solid #496174;border-radius:6px}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}section{position:relative;min-width:0;min-height:0}#overlay{position:absolute;top:10px;right:12px;max-width:70%;overflow-wrap:anywhere;background:#101820dd;border-radius:5px;padding:9px;pointer-events:none}#status{white-space:pre-wrap}#part{overflow-wrap:anywhere}
+</style>
+<main><aside>
+<h1>3D Base Viewer</h1><small>Read-only construction preview</small>
+<label>Display <select id="display"><option value="points">Points</option><option id="shapes" value="shapes" disabled>Shapes</option></select></label>
+<small id="coverage"></small>
+<fieldset><legend>Camera</legend>
+<button id="orbit">Orbit / Reset</button> <button id="fit">Fit to view</button>
+<button id="top">Top</button> <button id="front">Front</button> <button id="side">Side</button>
+<small>Drag to orbit, right-drag to pan, scroll to zoom. Click a part to inspect.</small>
+</fieldset>
+<label><input id="hideElectrical" type="checkbox"> Hide electrical and supply connections</label>
+<label><input id="hideLogic" type="checkbox"> Hide electrical logic objects</label>
+<fieldset><legend>Ground reference</legend>
+<label><input id="showGround" type="checkbox" checked> Show ground plane</label>
+<label>Elevation (Y) <input id="groundY" type="number" step="any" value="0"></label>
+<button id="resetGround">Reset Y</button> <button id="groundPart" disabled>Set from part</button>
+<label>Opacity <input id="opacity" type="range" min="0" max="30" value="16"></label>
+<label><input id="showLower" type="checkbox"> Lower plane</label>
+<label>Depth <input id="depth" type="number" min="0" step="any" value="5"></label>
+<small>Visual guides only; terrain elevation has not been measured.</small>
+</fieldset>
+<fieldset><legend>Inspect parts</legend>
+<label><input id="lowest" type="checkbox"> Highlight lowest</label>
+<select id="lowList" aria-label="Lowest origins"></select><button id="focusLow">Focus lowest</button>
+<label><input id="highest" type="checkbox"> Highlight highest</label>
+<select id="highList" aria-label="Highest origins"></select><button id="focusHigh">Focus highest</button>
+<label>Find part (ID or #index) <input id="query" type="search"></label>
+<select id="matches" aria-label="Matching parts"></select>
+<button id="prev">Previous</button> <button id="next">Next</button> <button id="focus">Focus</button>
+<p id="part">No selected part</p></fieldset>
+<small id="status"></small><p><small>No terrain, textures or in-game lighting. Original data cannot be edited here.</small></p>
+</aside><section><canvas id="view" aria-label="Rotatable construction preview"></canvas><div id="overlay"></div></section></main>
+<script>
+'use strict';
+// Projection, object orientation, mesh transform and connection conventions adapted
+// from the author's Aligner viewer under the authorized MIT license.
+const DATA=/*PREVIEW_DATA*/null;
+const $=id=>document.getElementById(id), canvas=$('view'), ctx=canvas.getContext('2d');
+const add=(a,b)=>a.map((v,i)=>v+b[i]), sub=(a,b)=>a.map((v,i)=>v-b[i]);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const unit=a=>{const n=Math.hypot(...a);if(n<1e-9)throw Error('Degenerate orientation');return a.map(v=>v/n)};
+const frame=o=>{const u=unit(o.Up),r=unit(cross(u,unit(o.At)));return [r,u,unit(cross(r,u))]};
+const partType=o=>o.ObjectID.replace(/^\^/,'');
+const connectionNames={U_POWERLINE:'Electrical Wiring',U_PORTALLINE:'Teleport Cable',U_PIPELINE:'Supply Pipe'};
+const logicNames={U_SWITCHPROX:'Proximity Switch',U_SWITCHWALL:'Wall Switch',U_SWITCHBUTTON:'Button Switch',U_SWITCHPRESS:'Pressure Switch',U_TRANSISTOR1:'Power Inverter',U_TRANSISTOR2:'Automatic Switch',BYTEBEATSWITCH:'ByteBeat Switch'};
+const isWire=o=>Object.hasOwn(connectionNames,partType(o));
+const visiblePart=o=>!($('hideElectrical').checked&&isWire(o))&&!($('hideLogic').checked&&Object.hasOwn(logicNames,partType(o)));
+const byIndex=new Map(DATA.objects.map(o=>[o.index,o]));
+const meshRadius=Object.fromEntries(Object.entries(DATA.models).map(([id,mesh])=>
+ [id,Math.max(...mesh.vertices.map(v=>Math.hypot(...v)))]));
+const wireEnd=o=>{const n=Math.hypot(...o.At);return add(o.Position,n>1?o.At.map(v=>v*(n-1)/n):[0,0,0])};
+let camera={yaw:.65,pitch:.45,zoom:1,pan:[0,0],center:[0,0,0]},span=10,groundCenter=[0,0,0],hits=[],selected=null,drag=null,scheduled=false;
+function project(p){let [x,y,z]=sub(p,camera.center);const c=Math.cos(camera.yaw),s=Math.sin(camera.yaw);[x,z]=[x*c-z*s,x*s+z*c];const cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);[y,z]=[y*cp-z*sp,y*sp+z*cp];return [canvas.clientWidth/2+x*camera.zoom+camera.pan[0],canvas.clientHeight/2-y*camera.zoom+camera.pan[1],z]}
+function line(a,b,color,width=1){a=project(a);b=project(b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()}
+function bounds(objects){
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+ for(const o of objects){
+  const endpoints=[o.Position];
+  if(isWire(o)&&o.At)endpoints.push(wireEnd(o));
+  const radius=meshRadius[partType(o)];
+  if(Number.isFinite(radius)&&o.Up&&o.At&&$('display').value==='shapes'){
+   const extent=radius*Math.hypot(...o.Up);endpoints.push(o.Position.map(x=>x-extent),o.Position.map(x=>x+extent))
+  }
+  for(const p of endpoints)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k])}
+ }
+ return objects.length?[lo,hi]:[[0,0,0],[0,0,0]];
+}
+function fit(){const [lo,hi]=bounds(DATA.objects.filter(visiblePart));camera.center=add(lo,hi).map(v=>v/2);groundCenter=[...camera.center];span=Math.max(2,Math.hypot(...sub(hi,lo)));camera.zoom=Math.max(1,Math.min(canvas.clientWidth,canvas.clientHeight))*.72/span;camera.pan=[0,0];redraw()}
+function focusPart(index){const o=byIndex.get(index);if(!o||!visiblePart(o))return;selected=index;camera.center=[...o.Position];camera.pan=[0,0];camera.zoom=Math.min(canvas.clientWidth,canvas.clientHeight)*.7/Math.max(2,span/4);redraw()}
+function referencePlanes(){const [x,,z]=groundCenter,half=span*.65,y=Number($('groundY').value),depth=Math.max(0,Number($('depth').value)),opacity=Number($('opacity').value)/100;
+ for(const [enabled,h,c] of [[$('showLower').checked,y-depth,'#bba5eb'],[$('showGround').checked,y,'#6fc6bc']]){
+  if(!enabled||!Number.isFinite(h))continue;const corners=[[x-half,h,z-half],[x+half,h,z-half],[x+half,h,z+half],[x-half,h,z+half]].map(project);
+  ctx.save();ctx.beginPath();ctx.moveTo(...corners[0].slice(0,2));for(const p of corners.slice(1))ctx.lineTo(...p.slice(0,2));ctx.closePath();ctx.fillStyle=ctx.strokeStyle=c;ctx.globalAlpha=opacity;ctx.fill();ctx.globalAlpha=Math.min(opacity*2,.45);ctx.stroke();ctx.restore();
+ }}
+let vertexBudget=150000;
+function appendModelFaces(faces,o,color){
+ const mesh=Object.hasOwn(DATA.models,partType(o))?DATA.models[partType(o)]:null;
+ if(!mesh||!o.Up||!o.At||faces.length+mesh.indices.length/3>65000||mesh.vertices.length>vertexBudget)return false;
+ vertexBudget-=mesh.vertices.length;
+ const scale=Math.hypot(...o.Up);let basis;try{basis=frame(o)}catch{return false}
+ const projected=mesh.vertices.map(v=>project(o.Position.map((p,k)=>p+scale*(v[0]*basis[0][k]+v[1]*basis[1][k]+v[2]*basis[2][k]))));
+ if(projected.some(p=>!p.every(Number.isFinite)))return false;
+ const before=faces.length;for(let i=0;i<mesh.indices.length;i+=3){const [a,b,c]=mesh.indices.slice(i,i+3).map(j=>projected[j]);const ab=sub(b,a),ac=sub(c,a);const n=cross([ab[0],ab[1],ab[2]*camera.zoom],[ac[0],ac[1],ac[2]*camera.zoom]);const area=Math.abs(n[2]);if(area<1)continue;faces.push({a,b,c,color,depth:(a[2]+b[2]+c[2])/3,opacity:.45+.35*area/Math.hypot(...n)})}return faces.length>before;
+}
+function mark(p,color,r){ctx.beginPath();ctx.arc(p[0],p[1],r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill()}
+function updateList(id,objects){const list=$(id),prior=list.value,key=objects.map(o=>o.index).join(',');if(list.dataset.key===key)return;list.dataset.key=key;list.replaceChildren();for(const o of objects){const opt=document.createElement('option');opt.value=o.index;opt.textContent='#'+o.index+' '+partType(o)+' (Y '+o.Position[1].toFixed(2)+')';list.append(opt)}if(objects.some(o=>String(o.index)===prior))list.value=prior;list.disabled=!objects.length}
+function draw(){scheduled=false;const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;if(!w||!h)return;canvas.width=w*dpr;canvas.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ const objects=DATA.objects.filter(visiblePart),rows=objects.map(o=>({o,p:project(o.Position)})).sort((a,b)=>a.p[2]-b.p[2]);hits=rows;
+ let low=Infinity,high=-Infinity;for(const o of objects){low=Math.min(low,o.Position[1]);high=Math.max(high,o.Position[1])}
+ const lows=objects.filter(o=>o.Position[1]===low),highs=objects.filter(o=>o.Position[1]===high),q=$('query').value.trim().toLowerCase();
+ updateList('lowList',lows);updateList('highList',highs);updateList('matches',q?objects.filter(o=>q.startsWith('#')?String(o.index)===q.slice(1):partType(o).toLowerCase().includes(q)):objects);
+ const faces=[],markers=[];referencePlanes();let drawn=0;vertexBudget=150000;
+ for(const {o,p} of rows){const color=o.index===selected?'#ffe075':o.ObjectID==='^BASE_FLAG'?'#ffb454':isWire(o)?'#a8c0ce':'#55b5ff';if(isWire(o)&&o.At)line(o.Position,wireEnd(o),color,1.3);const shaped=$('display').value==='shapes'&&!isWire(o)&&appendModelFaces(faces,o,color);if(shaped)drawn++;markers.push({o,p,color,r:shaped?1.5:3})}
+ for(const f of faces.sort((a,b)=>a.depth-b.depth)){ctx.fillStyle=f.color;ctx.globalAlpha=f.opacity;ctx.beginPath();ctx.moveTo(...f.a.slice(0,2));ctx.lineTo(...f.b.slice(0,2));ctx.lineTo(...f.c.slice(0,2));ctx.closePath();ctx.fill()}ctx.globalAlpha=1;
+ for(const {o,p,color,r} of markers){mark(p,color,r);if($('lowest').checked&&o.Position[1]===low){ctx.strokeStyle='#338dff';ctx.beginPath();ctx.arc(p[0],p[1],8,0,2*Math.PI);ctx.stroke()}if($('highest').checked&&o.Position[1]===high){ctx.strokeStyle='#ff922e';ctx.beginPath();ctx.arc(p[0],p[1],12,0,2*Math.PI);ctx.stroke()}if(o.index===selected){ctx.strokeStyle='#ffe075';ctx.beginPath();ctx.arc(p[0],p[1],15,0,2*Math.PI);ctx.stroke()}}
+ const o=byIndex.get(selected);$('part').textContent=o&&visiblePart(o)?'#'+o.index+' '+o.ObjectID+' — position '+o.Position.join(', '):'No selected visible part';$('groundPart').disabled=!o||!visiblePart(o);
+ $('status').textContent=objects.length+' visible / '+DATA.total+' saved entries'+(DATA.skipped?' · '+DATA.skipped+' invalid positions skipped':'')+($('display').value==='shapes'?' · '+drawn+' rendered with meshes; remainder shown as points':'')+(objects.length?'':' · No positions to display');
+}
+function redraw(){if(!scheduled){scheduled=true;requestAnimationFrame(draw)}}
+function view(yaw,pitch){camera.yaw=yaw;camera.pitch=pitch;fit()}
+function focusList(id){if(!$(id).disabled)focusPart(Number($(id).value))}
+function step(delta){const list=$('matches');if(!list.options.length)return;list.selectedIndex=(list.selectedIndex+delta+list.options.length)%list.options.length;focusList('matches')}
+$('overlay').textContent=DATA.label;$('shapes').disabled=DATA.coverage===0;$('coverage').textContent=DATA.coverage+' of '+DATA.total+' saved objects have usable meshes';
+$('orbit').onclick=()=>view(.65,.45);$('top').onclick=()=>view(0,Math.PI/2);$('front').onclick=()=>view(0,0);$('side').onclick=()=>view(Math.PI/2,0);$('fit').onclick=fit;
+$('display').onchange=fit;$('resetGround').onclick=()=>{$('groundY').value=0;redraw()};$('groundPart').onclick=()=>{const o=byIndex.get(selected);if(o){$('groundY').value=o.Position[1];redraw()}};
+for(const id of ['hideElectrical','hideLogic','showGround','showLower','groundY','opacity','depth','lowest','highest','query'])$(id).oninput=redraw;
+$('focusLow').onclick=()=>focusList('lowList');$('focusHigh').onclick=()=>focusList('highList');$('focus').onclick=()=>focusList('matches');$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,pan:e.button===2||e.shiftKey};canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(drag.pan){camera.pan[0]+=dx;camera.pan[1]+=dy}else{camera.yaw+=dx*.008;camera.pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.pitch+dy*.008))}drag.x=e.clientX;drag.y=e.clientY;redraw()};
+canvas.onpointerup=e=>{if(drag&&!drag.pan&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5){const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;let best=null,d=12;for(const hit of hits){const dist=Math.hypot(hit.p[0]-x,hit.p[1]-y);if(dist<=d){best=hit.o.index;d=dist}}selected=best}drag=null;redraw()};canvas.onpointercancel=()=>{drag=null};
+canvas.addEventListener('wheel',e=>{e.preventDefault();camera.zoom=Math.max(1e-12,Math.min(1e6,camera.zoom*Math.exp(-e.deltaY*.001)));redraw()},{passive:false});
+let fitted=false;new ResizeObserver(()=>{if(!fitted&&canvas.clientWidth&&canvas.clientHeight){fitted=true;fit()}else redraw()}).observe(canvas);fit();
+</script>
+</html>

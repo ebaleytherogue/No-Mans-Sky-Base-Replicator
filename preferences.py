@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from replicator import ReplicationError, load_json, serialize_json
+from base_preview import MODELS, model_folder_valid
 
 
 GAMESAVES = 'Gamesave files location'
@@ -15,7 +16,7 @@ GAMESAVE_REPORTS = 'Gamesave Base Report output folder'
 OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
 DUPE_REPAIR_FOLDER = 'Duplicate Base Repair output folder'
 FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
-           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER)
+           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS)
 PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER,)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
@@ -40,6 +41,8 @@ class Preferences:
             'Placeholder_Bases': str(app.resolve().parent / 'Placeholder_Bases'),
             GAMESAVES: '',
             GAMESAVE_REPORTS: '',
+            DUPE_REPAIR_FOLDER: '',
+            MODELS: '',
             OWNERSHIP_REPORT_FOLDER: '',
             REMEMBER_FOLDERS: True,
             REMEMBER_WINDOW: False,
@@ -146,6 +149,16 @@ class Preferences:
             row.pack(fill='x', pady=(0, 8))
             ttk.Entry(row, width=60, textvariable=variable).pack(side='left', fill='x', expand=True)
             ttk.Button(row, text='Browse…', command=lambda var=variable: browse(var)).pack(side='right', padx=8)
+            if key == MODELS:
+                status = ttk.Label(panel, wraplength=620)
+                status.pack(anchor='w', pady=(0, 8))
+                def model_status(*_, var=variable, label=status):
+                    path = var.get().strip()
+                    label.configure(text=('Optional: share the Aligner models folder (manifest.json).'
+                                          if not path else 'Compatible manifest detected; individual meshes are checked when viewing.'
+                                          if model_folder_valid(path) else 'No compatible manifest; previews will use Points.'))
+                variable.trace_add('write', model_status)
+                model_status()
         remember_folders = tk.BooleanVar(value=self.values[REMEMBER_FOLDERS])
         remember_window = tk.BooleanVar(value=self.values[REMEMBER_WINDOW])
         ttk.Checkbutton(panel, text='Remember browsed locations', variable=remember_folders).pack(anchor='w')

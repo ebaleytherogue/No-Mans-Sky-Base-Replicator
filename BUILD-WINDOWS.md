@@ -10,7 +10,7 @@ If your checkout is in a different folder, substitute its path. Run the remainin
 
 ## 1. Decide whether to set up .venv
 
-**Already have a working `.venv` with the current build dependencies? Skip to step 2.** The environment persists after you close PowerShell or restart Windows. The build script uses it automatically, so activation is optional.
+**Already have a working `.venv` with the current build dependencies (including PySide6 / Qt WebEngine)? Skip to step 2.** The environment persists after you close PowerShell or restart Windows. The build script uses it automatically, so activation is optional. If upgrading an earlier Replicator build, install the updated requirements first; the 3D viewer adds the Qt runtime.
 
 - **First build, or no `.venv` folder.** Install Windows x64 Python 3.14 with Tcl/Tk, then create the environment.
 
@@ -42,4 +42,8 @@ The script uses `.venv\Scripts\python.exe` without activation. To use another pr
 
 Use three numeric version components, each from 0 to 65535, with an optional leading `v`. The example builds `dist\NMS-Base-Replicator-Windows-x64-Portable_v1.2.3.zip` and stamps the EXE's File version and Product version as `1.2.3`. A repeat build replaces the portable folder and any ZIP with the same version.
 
-Extract the ZIP into a fresh folder. Open `NMS Base Replicator` and check for the EXE, `_internal`, `Placeholder_Bases` with three `.nmsbase` files, `Python Examples`, `LICENSE`, and `Windows-Quick-Start.md`. Right-click the extracted EXE, select **Properties → Details**, and check both version fields. Launch the extracted EXE and confirm that the wizard opens.
+Extract the ZIP into a fresh folder. Open `NMS Base Replicator` and check for the EXE, `_internal`, `Placeholder_Bases` with the bundled `.nmsbase` templates, `Python Examples`, `LICENSE`, and `Windows-Quick-Start.md`. Right-click the extracted EXE, select **Properties → Details**, and check both version fields. Launch the extracted EXE and confirm that the wizard opens.
+
+For viewer verification, select Browse and Preview Bases with a test export, check Points without a model pack, configure a compatible models folder and check Shapes, open a second independent preview, close it, and confirm the original workflow selections are unchanged. With the explorer covering the main window, send a base to a workflow requiring a destination chooser: verify that the Replicator and chooser come to the foreground, cancel and check that the explorer returns to the foreground with the same selection and camera view, then repeat and complete the handoff. Inspect the portable distribution for the Qt WebEngine process/resources, `_internal/base_preview.html` and `VIEWER-LICENSING.md`. The Qt dependency increases distribution size; model packs are not bundled.
+
+The optional source-level smoke test is `& .\.venv\Scripts\python.exe .\tests\preview_gui_smoke.py`. It opens two independent preview windows with synthetic construction data. The unit tests and renderer harness can be run with `& .\.venv\Scripts\python.exe -m unittest discover -s tests` and `node .\tests\test_preview_renderer.cjs` (Node.js is needed only for the latter development test). The package includes the notices supplied by the installed Qt binding packages under `ThirdPartyLicenses`; review the full applicable Qt and Chromium redistribution requirements before a public release.

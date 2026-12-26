@@ -41,9 +41,10 @@ def report(parent, messages, height=7):
     field.pack(fill='both', expand=True)
 
 
-def inspect_file(wizard):
-    path = filedialog.askopenfilename(parent=wizard.root, title='Choose a base export to inspect',
-                                       filetypes=[('NMSE base export', '*.nmsbase')])
+def inspect_file(wizard, path=None):
+    if path is None:
+        path = filedialog.askopenfilename(parent=wizard.root, title='Choose a base export to inspect',
+                                           filetypes=[('NMSE base export', '*.nmsbase')])
     if not path:
         return
     source = Path(path)
@@ -61,6 +62,8 @@ def inspect_file(wizard):
     if type_issue:
         messages.append(type_issue)
     report(wizard.body, messages or ['No structural issues found.'])
+    if isinstance(record, dict) and isinstance(record.get('Objects'), list):
+        ttk.Button(wizard.body, text='Preview Base', command=lambda: wizard.preview_base(record, source)).pack(anchor='w')
     if issues:
         wizard.navigation(wizard.show_workflow, 'Inspect another', lambda: inspect_file(wizard),
                           back_label='Return to Workflows')

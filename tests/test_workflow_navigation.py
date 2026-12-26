@@ -4,14 +4,16 @@ from tkinter import ttk
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from preferences import Preferences
 from replicator import load_json, serialize_json
 from wizard import WORKFLOWS, Wizard
+from base_preview import REPLICATE, gamesave_entries
 
 
 LANDING_BUTTONS = (
+    "Browse and Preview Bases",
     "Replicate a Base",
     "Archive, Shelve, and Restore",
     "Bulk Base Export",
@@ -56,7 +58,7 @@ class WorkflowNavigationTests(unittest.TestCase):
     def heading(self):
         return self.wizard.body.winfo_children()[0].cget('text')
 
-    def test_landing_has_only_eight_equally_sized_workflow_buttons(self):
+    def test_landing_has_nine_equally_sized_workflow_buttons(self):
         self.assertEqual(self.heading(), 'Choose a Workflow')
         self.assertEqual(tuple(button.cget('text') for button in self.buttons()), LANDING_BUTTONS)
         self.assertFalse(list(self.widgets(self.wizard.body, ttk.Radiobutton)))
@@ -80,6 +82,60 @@ class WorkflowNavigationTests(unittest.TestCase):
             self.assertEqual(self.wizard.mode.get(), index)
         self.click('Back')
         self.assertEqual(self.heading(), 'Choose a Workflow')
+
+    def test_preview_handoff_preselects_exact_duplicate_name_source(self):
+        base = dict(Name='Same', GalacticAddress='0xAAA', Position=[1,2,3],
+                    Forward=[0,0,1], Owner={'UID':'player'}, Objects=[{'ObjectID':'^BASE_FLAG'}])
+        second = {**base, 'GalacticAddress':'0xBBB'}
+        path = self.directory / 'save.json'
+        path.write_bytes(serialize_json({'PlayerStateData': {'PersistentPlayerBases': [base, second]}}))
+        entries = gamesave_entries(path)
+        self.click('Browse and Preview Bases')
+        with patch('wizard.filedialog.askopenfilename', return_value=str(path)):
+            self.assertTrue(self.wizard.send_to_workflow(entries[1], REPLICATE))
+        self.assertEqual(self.heading(), '3 of 4  |  Choose bases')
+        self.assertEqual(self.wizard.mode.get(), 0)
+        self.assertEqual(self.wizard.source_picker.current(), 1)
+        self.wizard.target_picker.current(0)
+        with patch.object(self.wizard, 'open_previews') as preview:
+            self.wizard.preview_picker(self.wizard.source_picker, self.wizard.source_bases,
+                                       self.wizard.source_data, path)
+            self.assertEqual(preview.call_args.args[0][0].record, second)
+        self.assertEqual(self.wizard.source_picker.current(), 1)
+        self.assertEqual(self.wizard.target_picker.current(), 0)
+
+    def test_cancel_explorer_handoff_does_not_change_workflow_or_source(self):
+        base = dict(Name='Base', GalacticAddress='0xAAA', Objects=[])
+        path = self.directory / 'save.json'
+        path.write_bytes(serialize_json({'PlayerStateData': {'PersistentPlayerBases': [base]}}))
+        before = path.read_bytes()
+        self.click('Browse and Preview Bases')
+        with patch('wizard.filedialog.askopenfilename', return_value=''):
+            self.assertFalse(self.wizard.send_to_workflow(gamesave_entries(path)[0], REPLICATE))
+        self.assertEqual(self.heading(), 'Browse and Preview Bases')
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_queued_handoff_activates_main_before_dialog_and_returns_only_on_cancel(self):
+        for completed in (True, False):
+            with self.subTest(completed=completed):
+                wizard = Wizard.__new__(Wizard)
+                wizard.root = Mock()
+                wizard.root.state.return_value = 'iconic'
+                wizard.root.grab_current.return_value = None
+                wizard.root.winfo_id.return_value = 123
+                wizard.root.after_idle.side_effect = lambda callback: callback()
+                viewer, entry = Mock(), Mock()
+                with patch('preview_session.activate_foreground') as activate:
+                    def handoff(*args):
+                        wizard.root.deiconify.assert_called_once()
+                        wizard.root.lift.assert_called_once()
+                        activate.assert_called_once_with(123)
+                        wizard.root.focus_set.assert_called_once()
+                        return completed
+                    wizard.send_to_workflow = Mock(side_effect=handoff)
+                    wizard.queue_handoff(entry, REPLICATE, viewer)
+                wizard.send_to_workflow.assert_called_once_with(entry, REPLICATE)
+                self.assertEqual(viewer.raise_.call_count, 0 if completed else 1)
 
     def test_replication_completes_and_returns_to_landing(self):
         source = dict(Name='Source', GalacticAddress='0xAAA', Position=[1, 2, 3],

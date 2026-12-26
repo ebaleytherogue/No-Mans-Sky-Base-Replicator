@@ -36,7 +36,7 @@ try {
         throw "The Windows x64 portable build requires x64 Python. '$Python' reports '$pythonPlatform'. Pass a Windows x64 interpreter with -Python."
     }
 
-    & $Python -I -c "import PyInstaller; import tkinter"
+    & $Python -I -c "import PyInstaller; import tkinter; from PySide6.QtWebEngineWidgets import QWebEngineView"
     if ($LASTEXITCODE -ne 0) {
         $requirements = Join-Path $PSScriptRoot "requirements-windows.txt"
         throw "Build dependencies are missing or could not be imported by '$Python' (exit code $LASTEXITCODE). In PowerShell, run: & '$Python' -m pip install -r '$requirements'"
@@ -66,12 +66,17 @@ VSVersionInfo(
 )
 "@ | Set-Content -LiteralPath $versionFile -Encoding ASCII
 
-    & $Python -m PyInstaller --noconfirm --onedir --windowed --name $name --specpath build --version-file $versionFile wizard.py
+    # PyInstaller resolves relative data paths against the generated spec directory.
+    $viewerHtml = Join-Path $PSScriptRoot 'base_preview.html'
+    if (!(Test-Path -LiteralPath $viewerHtml -PathType Leaf)) {
+        throw "Viewer HTML template was not found at '$viewerHtml'."
+    }
+    & $Python -m PyInstaller --noconfirm --onedir --windowed --name $name --specpath build --add-data "$viewerHtml;." --version-file $versionFile wizard.py
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller failed with exit code $LASTEXITCODE."
     }
     $bundle = "dist/$name"
-    foreach ($required in @("$name.exe", "_internal/_tkinter.pyd", "_internal/_tcl_data/init.tcl", "_internal/_tk_data/tk.tcl")) {
+    foreach ($required in @("$name.exe", "_internal/_tkinter.pyd", "_internal/_tcl_data/init.tcl", "_internal/_tk_data/tk.tcl", "_internal/base_preview.html", "_internal/PySide6/QtWebEngineProcess.exe")) {
         if (!(Test-Path -LiteralPath "$bundle/$required" -PathType Leaf)) {
             throw "Bundle is missing $required."
         }
@@ -80,11 +85,17 @@ VSVersionInfo(
     if ($exeVersion.FileVersion -ne $releaseVersion -or $exeVersion.ProductVersion -ne $releaseVersion) {
         throw "The built EXE does not report the expected version '$releaseVersion'."
     }
-    $guideFiles = @("Base_Replicator_Base_Templates.zip", "No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md")
+    $guideFiles = @("Base_Replicator_Base_Templates.zip", "No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md", "VIEWER-LICENSING.md")
     Copy-Item -LiteralPath (@("LICENSE") + $guideFiles) -Destination $bundle
+    # Include the notices actually shipped by the installed Qt binding packages.
+    # Public redistribution requires checking all applicable Qt/Chromium terms.
+    & $Python -c "import importlib.metadata as m, pathlib, shutil, sys; root=pathlib.Path(sys.argv[1]); names=('PySide6','PySide6-Essentials','PySide6-Addons','shiboken6'); [(shutil.copy2(d.locate_file(f), (root / n / f.name)) if (root / n).mkdir(parents=True, exist_ok=True) is None else None) for n in names for d in [m.distribution(n)] for f in (d.files or []) if 'licenses' in f.parts and d.locate_file(f).is_file()]" "$bundle/ThirdPartyLicenses"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not collect installed Qt binding notices."
+    }
     Copy-Item -LiteralPath README.md -Destination "$bundle/Windows-Quick-Start.md"
     Copy-Item -LiteralPath "Python Examples" -Destination $bundle -Recurse
-    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py") + $guideFiles) -Destination "$bundle/Python Examples"
+    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_models.py", "preview_session.py", "preview_window.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
     Copy-Item -LiteralPath README.md -Destination "$bundle/Python Examples/README.md"
     Expand-Archive -LiteralPath Base_Replicator_Base_Templates.zip -DestinationPath "$bundle/Placeholder_Bases"
     & $Python -c "import sys; from pathlib import Path; from archive import discover_templates; discover_templates(Path(sys.argv[1]))" "$bundle/Placeholder_Bases"
