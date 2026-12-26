@@ -8,6 +8,9 @@ Copy construction between No Man’s Sky planetary bases, archive complete base 
 If you wish to manipulate your base in 3D space, use my **[No-Mans-Sky-3D-Base-Aligner](https://github.com/ebaleytherogue/No-Mans-Sky-3D-Base-Aligner)**
 project.
 
+### Windows App Launch Screen
+![NMS Base Replicator v1.3.0 — Workflow Selection Screen](NMS%20Base%20Replicator_Launch_Screen_v1.3.0_%202026-12-25%20221747.png)
+
 ## Bulk base export
 
 Open **Bulk Base Export** and choose a full NMSE gamesave JSON export. The same commands are available on the loaded base selection screens. Both commands use the full gamesave and process bases in their saved order.
