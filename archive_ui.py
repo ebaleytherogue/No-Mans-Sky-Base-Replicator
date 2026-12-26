@@ -454,7 +454,7 @@ class ArchiveUI:
         if isinstance(result, RestoreResult) and result.moved_to:
             folders.append(result.moved_to.parent)
         self.wizard.folder_buttons(folders)
-        self.wizard.navigation(None, 'Start again', self.wizard.restart)
+        self.wizard.navigation(None, 'Return to Workflows', self.wizard.restart)
 
     def error(self, error):
         messagebox.showerror('Archive, Shelve, and Restore', str(error), parent=self.root)

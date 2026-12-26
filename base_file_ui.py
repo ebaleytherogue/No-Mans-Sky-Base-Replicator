@@ -62,7 +62,8 @@ def inspect_file(wizard):
         messages.append(type_issue)
     report(wizard.body, messages or ['No structural issues found.'])
     if issues:
-        wizard.navigation(wizard.show_workflow, 'Inspect another', lambda: inspect_file(wizard))
+        wizard.navigation(wizard.show_workflow, 'Inspect another', lambda: inspect_file(wizard),
+                          back_label='Return to Workflows')
         return
     panel, replacement = type_editor(wizard.body, record)
     panel.pack(fill='x', pady=(8, 0))
@@ -87,7 +88,8 @@ def inspect_file(wizard):
             return
         wizard.page('Base copy exported', str(output))
         wizard.folder_buttons([output.parent])
-        wizard.navigation(wizard.show_workflow, 'Inspect another', lambda: inspect_file(wizard))
+        wizard.navigation(wizard.show_workflow, 'Inspect another', lambda: inspect_file(wizard),
+                          back_label='Return to Workflows')
 
     wizard.navigation(wizard.show_workflow, 'Save repaired copy', save)
 
@@ -131,7 +133,8 @@ def strip_folder(wizard):
         if errors:
             report(wizard.body, errors)
         wizard.folder_buttons([folder])
-        wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: strip_folder(wizard))
+        wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: strip_folder(wizard),
+                          back_label='Return to Workflows')
 
     wizard.navigation(wizard.show_workflow, 'Choose folder', run)
 
@@ -161,7 +164,8 @@ def ownership_report(wizard):
     ttk.Label(wizard.body, text=f'Files cataloged: {count}  |  Rows with issues: {issues}').pack(anchor='w')
     ttk.Button(wizard.body, text='Open CSV', command=open_csv).pack(anchor='w', pady=(8, 0))
     wizard.folder_buttons([folder])
-    wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: ownership_report(wizard))
+    wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: ownership_report(wizard),
+                      back_label='Return to Workflows')
 
 
 def gamesave_base_report(wizard):
@@ -192,6 +196,7 @@ def gamesave_base_report(wizard):
         part_count = sum(int(row.get('Base Parts', 0)) for row in prepared[0])
     except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
         messagebox.showerror('Could not read gamesave', str(exc), parent=wizard.root)
+        wizard.show_workflow()
         return
     finally:
         wizard.root.configure(cursor='')
@@ -239,7 +244,8 @@ def gamesave_base_report(wizard):
         ttk.Button(wizard.body, text='Open summary', command=lambda: open_file(summary_path, 'summary')).pack(
             anchor='w', pady=(5, 0))
         wizard.folder_buttons([csv_path.parent])
-        wizard.navigation(wizard.show_workflow, 'Generate another report', lambda: gamesave_base_report(wizard))
+        wizard.navigation(wizard.show_workflow, 'Generate another report', lambda: gamesave_base_report(wizard),
+                          back_label='Return to Workflows')
 
     ttk.Button(wizard.body, text='Choose Different Gamesave', command=lambda: gamesave_base_report(wizard)).pack(
         anchor='w', pady=(14, 0))

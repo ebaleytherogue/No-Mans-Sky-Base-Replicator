@@ -55,34 +55,36 @@ class Wizard:
         ttk.Label(self.body, text=title, font=("Segoe UI", 17, "bold")).pack(anchor="w")
         ttk.Label(self.body, text=description, wraplength=630).pack(anchor="w", pady=(8, 20))
 
-    def navigation(self, back, label, command):
+    def navigation(self, back, label=None, command=None, *, back_label="Back"):
         bar = ttk.Frame(self.body)
         bar.pack(side="bottom", fill="x", pady=(20, 0))
         if back:
-            ttk.Button(bar, text="Back", command=back).pack(side="left")
-        ttk.Button(bar, text=label, command=command).pack(side="right")
+            ttk.Button(bar, text=back_label, command=back).pack(side="left")
+        if label:
+            ttk.Button(bar, text=label, command=command).pack(side="right")
 
     def show_workflow(self):
-        self.page("1 of 4  |  Choose a workflow",
+        self.page("Choose a Workflow", "Select the base management operation you wish to perform.")
+        workflows = (
+            ("Replicate a Base", self.show_replication_method),
+            ("Archive, Shelve, and Restore", self.archive.open),
+            ("Bulk Base Export", self.show_bulk_export),
+            ("Inspect or Repair Base File", lambda: inspect_file(self)),
+            ("Strip Ownership from Base Exports", lambda: strip_folder(self)),
+            ("Base Ownership Report Generator", lambda: ownership_report(self)),
+            ("Gamesave Base Report Generator", lambda: gamesave_base_report(self)),
+            ("Duplicate Base Detection and Repair", self.duplicate_base_ui.open),
+        )
+        for label, command in workflows:
+            ttk.Button(self.body, text=label, command=command).pack(fill="x", ipady=5, pady=(0, 6))
+
+    def show_replication_method(self):
+        self.page("1 of 4  |  Choose replication method",
                   "Copy the construction from one base into an existing destination base.")
         for index, label in enumerate(WORKFLOWS):
             ttk.Radiobutton(self.body, text=label, variable=self.mode, value=index).pack(
                 anchor="w", pady=5)
-        ttk.Button(self.body, text="Archive, Shelve, and Restore", command=self.archive.open).pack(
-            anchor="w", pady=(16, 0))
-        ttk.Button(self.body, text="Bulk Base Export", command=self.show_bulk_export).pack(
-            anchor="w", pady=(8, 0))
-        ttk.Button(self.body, text="Inspect or Repair Base File", command=lambda: inspect_file(self)).pack(
-            anchor="w", pady=(8, 0))
-        ttk.Button(self.body, text="Strip Ownership from Base Exports", command=lambda: strip_folder(self)).pack(
-            anchor="w", pady=(8, 0))
-        ttk.Button(self.body, text="Base Ownership Report Generator", command=lambda: ownership_report(self)).pack(
-            anchor="w", pady=(8, 0))
-        ttk.Button(self.body, text="Gamesave Base Report Generator", command=lambda: gamesave_base_report(self)).pack(
-            anchor="w", pady=(8, 0))
-        ttk.Button(self.body, text="Duplicate Base Detection and Repair",
-                   command=self.duplicate_base_ui.open).pack(anchor="w", pady=(8, 0))
-        self.navigation(None, "Next", self.show_files)
+        self.navigation(self.show_workflow, "Next", self.show_files)
 
     def ownership_controls(self, *, show_replacement=False):
         panel = ttk.Frame(self.body)
@@ -287,7 +289,7 @@ class Wizard:
             lines.append("No export folders were created.")
         ttk.Label(self.body, text="\n".join(lines), wraplength=630, justify="left").pack(anchor="w")
         self.folder_buttons(list(result.folders.values()) or [Path(parent)])
-        self.navigation(back, "Start again", self.restart)
+        self.navigation(back, "Return to Workflows", self.restart)
 
     def show_files(self):
         self.page("2 of 4  |  Choose input files", WORKFLOWS[self.mode.get()])
@@ -297,7 +299,7 @@ class Wizard:
             self.file_row(label, self.source, ".nmsbase" if mode == 2 else ".json")
         self.file_row("Destination gamesave JSON" if mode else "Gamesave JSON",
                       self.destination, ".json")
-        self.navigation(self.show_workflow, "Load bases", self.load_inputs)
+        self.navigation(self.show_replication_method, "Load bases", self.load_inputs)
 
     def load_inputs(self):
         try:
@@ -482,7 +484,7 @@ class Wizard:
         self.preferences.remember(GAMESAVES, json_path.parent)
         ttk.Label(self.body, text=f"{json_path}\n{base_path}", wraplength=630).pack(anchor="w")
         self.folder_buttons([json_path.parent])
-        self.navigation(None, "Start again", self.restart)
+        self.navigation(None, "Return to Workflows", self.restart)
 
     def restart(self):
         self.source_data = self.destination_save = self.source_record = None

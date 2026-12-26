@@ -80,7 +80,7 @@ The portable folder also includes a quick-start guide and a **Python Examples** 
 
 ## Use the Windows wizard
 
-1. On **Choose a workflow**, select one of the following and click **Next**.
+1. On **Choose a Workflow**, click **Replicate a Base** to open the four-step replication wizard. On **Choose replication method**, select one of the following and click **Next**.
 
    | Workflow | Files to choose |
    | --- | --- |

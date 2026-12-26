@@ -61,7 +61,7 @@ class DuplicateBaseUI:
         ttk.Button(actions, text="Select all recommended", command=self.select_recommended).pack(side="left")
         ttk.Button(actions, text="Clear repair selections", command=self.clear_selections).pack(side="left", padx=6)
         ttk.Button(actions, text="Create repaired copy", command=self.repair).pack(side="right")
-        self.wizard.navigation(self.wizard.show_workflow, "Back", self.wizard.show_workflow)
+        self.wizard.navigation(self.wizard.show_workflow, back_label="Return to Workflows")
 
     def browse(self):
         initial = self.wizard.preferences.folder(GAMESAVES)
