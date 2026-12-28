@@ -12,12 +12,21 @@ from replicator import ReplicationError, find_bases, get_at, load_json, parse_nm
 
 
 MODELS = '3D object models location'
+REMEMBER_DISPLAY = 'remember_viewer_display'
+DISPLAY_MODE = 'viewer_display_mode'
 REPLICATE = 'Replicate a Base'
 INSPECT = 'Inspect or Repair Base File'
 ARCHIVE = 'Archive or Shelve this Base'
 RESTORE = 'Restore this Stored Base'
 PLACEHOLDER = 'Use as Shelving Placeholder'
 CONNECTIONS = {'U_POWERLINE', 'U_PORTALLINE', 'U_PIPELINE'}
+
+
+def display_preferences(values):
+    """Normalize the app-wide preference; an unchecked Remember always defaults to Points."""
+    remember = values.get(REMEMBER_DISPLAY) is True
+    return {REMEMBER_DISPLAY: remember,
+            DISPLAY_MODE: 'shapes' if remember and values.get(DISPLAY_MODE) == 'shapes' else 'points'}
 
 
 @dataclass(frozen=True)

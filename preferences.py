@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from replicator import ReplicationError, load_json, serialize_json
-from base_preview import MODELS, model_folder_valid
+from base_preview import MODELS, REMEMBER_DISPLAY, DISPLAY_MODE, display_preferences, model_folder_valid
 from companion_handoff import ALIGNER, companion_status
 
 
@@ -49,6 +49,8 @@ class Preferences:
             OWNERSHIP_REPORT_FOLDER: '',
             REMEMBER_FOLDERS: True,
             REMEMBER_WINDOW: False,
+            REMEMBER_DISPLAY: False,
+            DISPLAY_MODE: 'points',
         }
         try:
             values = load_json(self.path) if self.path.exists() else {}
@@ -63,6 +65,7 @@ class Preferences:
                 self.values['window_position'] = values['window_position']
         for key in PATH_PREFERENCES:
             self.values[key] = normalize_folder_path(self.values.get(key, ''))
+        self.values.update(display_preferences(self.values))
 
         # The previous report-folder default pointed into Documents. Treat that
         # automatically supplied value as unset so it cannot keep redirecting

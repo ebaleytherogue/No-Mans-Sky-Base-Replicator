@@ -13,7 +13,7 @@ import sys
 from threading import Thread
 import time
 
-from base_preview import metadata, render_preview
+from base_preview import DISPLAY_MODE, REMEMBER_DISPLAY, display_preferences, metadata, render_preview
 from tkinter import messagebox
 
 LIMIT = 64 * 1024 * 1024
@@ -62,6 +62,7 @@ class Session:
         self.manager, self.entries, self.handoff = manager, entries, handoff
         self.model_folder, self.title = model_folder, title
         self.companion = companion
+        self.display = dict(manager.display) if manager is not None else display_preferences({})
         self.messages = Queue()
         self.outgoing = Queue()
         self.connected = False
@@ -91,6 +92,7 @@ class Session:
                 self.messages.put(('connected', None))
                 send(conn, {'title': self.title, 'handoff': self.handoff is not None,
                             'parent_pid': os.getpid(), 'companion': self.companion is not None,
+                            'display': self.display,
                             'entries': [{'label': e.label, 'search': e.label + ' ' + str(e.source)
                                          + ' ' + str(e.record.get('GalacticAddress','')),
                                          'actions': list(e.actions) if self.handoff else []}
@@ -116,6 +118,8 @@ class Session:
                                 self.messages.put(('handoff', (entry, request['action'])))
                             elif kind == 'companion' and self.companion:
                                 self.messages.put(('companion', entry))
+                        elif kind == 'display' and type(request.get(REMEMBER_DISPLAY)) is bool and request.get(DISPLAY_MODE) in ('points', 'shapes'):
+                            self.messages.put(('display', display_preferences(request)))
                         elif kind == 'ready':
                             self.messages.put(('ready', None))
                     try:
@@ -149,8 +153,10 @@ class Session:
 
 
 class PreviewWindows:
-    def __init__(self, root):
+    def __init__(self, root, preferences=None):
         self.root = root
+        self.preferences = preferences
+        self.display = display_preferences(preferences.values if preferences is not None else {})
         self.sessions = []
         self.timer = root.after(100, self.tick)
 
@@ -160,6 +166,19 @@ class PreviewWindows:
         session = Session(self, entries, model_folder, handoff, title, companion)
         self.sessions.append(session)
         return session
+
+    def change_display(self, session, value):
+        if value != self.display:
+            if self.preferences is not None and not self.preferences.update(value):
+                session.outgoing.put({'kind': 'display', 'display': self.display})
+                return
+            self.display = value
+            for other in self.sessions:
+                other.outgoing.put({'kind': 'display', 'display': self.display})
+        else:
+            # Acknowledge even an unchanged value so concurrent updates from
+            # multiple viewers converge on the last preference handled by Tk.
+            session.outgoing.put({'kind': 'display', 'display': self.display})
 
     def tick(self):
         self.timer = None
@@ -173,6 +192,8 @@ class PreviewWindows:
                         session.handoff(*value, session)
                     elif kind == 'companion':
                         session.companion(value, session)
+                    elif kind == 'display':
+                        self.change_display(session, value)
             except Empty:
                 pass
             if session.process.poll() is not None or (not session.connected and time.monotonic() - session.started > 30):

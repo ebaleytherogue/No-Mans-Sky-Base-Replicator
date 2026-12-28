@@ -8,7 +8,8 @@
 </style>
 <main><aside>
 <h1>3D Base Viewer</h1><small>Read-only construction preview</small>
-<label>Display <select id="display"><option value="points">Points</option><option id="shapes" value="shapes" disabled>Shapes</option></select></label>
+<label for="display">Display</label>
+<div style="display:flex;align-items:center;gap:8px"><select id="display" aria-label="Display mode"><option value="points">Points</option><option id="shapes" value="shapes" disabled>Shapes</option></select><label style="white-space:nowrap;margin:0"><input id="rememberDisplay" type="checkbox"> Remember</label></div>
 <small id="coverage"></small>
 <fieldset><legend>Rendering</legend>
 <label>Shapes renderer <select id="renderer"><option value="auto">Automatic (GPU preferred)</option><option value="gpu">WebGL 2</option><option value="canvas">Canvas (compatibility)</option></select></label>
@@ -18,7 +19,7 @@
 <fieldset><legend>Camera</legend>
 <button id="orbit">Orbit / Reset</button> <button id="fit">Fit to view</button>
 <button id="top">Top</button> <button id="front">Front</button> <button id="side">Side</button>
-<small>Drag to orbit, right-drag to pan, scroll to zoom. Click a part to inspect.</small>
+<small>Drag to orbit, right-drag to pan, scroll to zoom at the pointer. Click a part to inspect.</small>
 </fieldset>
 <label><input id="hideElectrical" type="checkbox"> Hide electrical and supply connections</label>
 <label><input id="hideLogic" type="checkbox"> Hide electrical logic objects</label>
@@ -46,6 +47,7 @@
 'use strict';
 // Projection, object orientation, mesh transform and connection conventions adapted
 // from the author's Aligner viewer under the authorized MIT license.
+const INITIAL_DISPLAY_PREF=/*DISPLAY_PREF*/null;
 const DATA=/*PREVIEW_DATA*/null;
 const $=id=>document.getElementById(id), canvas=$('view');
 const overlayCtx=canvas.getContext('2d'), backdrop=$('backdrop'), gpuCanvas=$('gpuView');let ctx=overlayCtx;
@@ -140,8 +142,19 @@ function view(yaw,pitch){cancelBenchmark();camera.yaw=yaw;camera.pitch=pitch;fit
 function focusList(id){if(!$(id).disabled)focusPart(Number($(id).value))}
 function step(delta){const list=$('matches');if(!list.options.length)return;list.selectedIndex=(list.selectedIndex+delta+list.options.length)%list.options.length;focusList('matches')}
 $('overlay').textContent=DATA.label;$('shapes').disabled=DATA.coverage===0;$('coverage').textContent=DATA.coverage+' of '+DATA.total+' saved objects have usable meshes';
+function applyDisplayPreference(pref){
+ $('rememberDisplay').checked=pref?.remember_viewer_display===true;
+ if($('rememberDisplay').checked){
+  const mode=pref.viewer_display_mode==='shapes'&&!$('shapes').disabled?'shapes':'points';
+  if($('display').value!==mode){$('display').value=mode;cancelBenchmark();fit()}
+ }
+}
+function saveDisplayPreference(){
+ console.info('NMS_DISPLAY:'+($('rememberDisplay').checked?$('display').value:'off'));
+}
+applyDisplayPreference(INITIAL_DISPLAY_PREF);
 $('orbit').onclick=()=>view(.65,.45);$('top').onclick=()=>view(0,Math.PI/2);$('front').onclick=()=>view(0,0);$('side').onclick=()=>view(Math.PI/2,0);$('fit').onclick=()=>{cancelBenchmark();fit()};
-$('display').onchange=()=>{cancelBenchmark();fit()};$('renderer').onchange=()=>{cancelBenchmark();if($('renderer').value==='gpu'&&gpuFailure){gpu=null;gpuFailure=''}redraw()};$('quality').onchange=()=>{cancelBenchmark();redraw()};
+$('display').onchange=()=>{if($('rememberDisplay').checked)saveDisplayPreference();cancelBenchmark();fit()};$('rememberDisplay').onchange=saveDisplayPreference;$('renderer').onchange=()=>{cancelBenchmark();if($('renderer').value==='gpu'&&gpuFailure){gpu=null;gpuFailure=''}redraw()};$('quality').onchange=()=>{cancelBenchmark();redraw()};
 function cancelBenchmark(){if(!benchmark)return;camera.yaw=benchmark.yaw;benchmark=null;$('benchmark').textContent='Benchmark (3 seconds)';$('benchmarkResult').textContent=' Canceled';redraw()}
 $('benchmark').onclick=()=>{if(benchmark){cancelBenchmark();return}benchmark={start:null,frames:0,cpu:0,yaw:camera.yaw};$('benchmark').textContent='Cancel benchmark';$('benchmarkResult').textContent=' Running…';redraw()};$('resetGround').onclick=()=>{$('groundY').value=0;redraw()};$('groundPart').onclick=()=>{const o=byIndex.get(selected);if(o){$('groundY').value=o.Position[1];redraw()}};
 for(const id of ['hideElectrical','hideLogic','showGround','showLower','groundY','opacity','depth','lowest','highest','query'])$(id).oninput=()=>{cancelBenchmark();redraw()};
@@ -151,7 +164,15 @@ canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{cancelBenchmark();drag={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,pan:e.button===2||e.shiftKey};canvas.setPointerCapture(e.pointerId)};
 canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(drag.pan){camera.pan[0]+=dx;camera.pan[1]+=dy}else{camera.yaw+=dx*.008;camera.pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.pitch+dy*.008))}drag.x=e.clientX;drag.y=e.clientY;redraw()};
 canvas.onpointerup=e=>{if(drag&&!drag.pan&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5){const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;let best=null,d=12,depth=-Infinity;for(const hit of hits){const dist=Math.hypot(hit.p[0]-x,hit.p[1]-y);if(dist<d||(dist===d&&hit.p[2]>=depth)){best=hit.o.index;d=dist;depth=hit.p[2]}}selected=best}drag=null;redraw()};canvas.onpointercancel=()=>{drag=null};
-canvas.addEventListener('wheel',e=>{e.preventDefault();cancelBenchmark();camera.zoom=Math.max(1e-12,Math.min(1e6,camera.zoom*Math.exp(-e.deltaY*.001)));redraw()},{passive:false});
+canvas.addEventListener('wheel',e=>{
+ e.preventDefault();cancelBenchmark();
+ const rect=canvas.getBoundingClientRect(),pointer=[e.clientX-rect.left,e.clientY-rect.top];
+ const center=[canvas.clientWidth/2,canvas.clientHeight/2],oldZoom=camera.zoom;
+ camera.zoom=Math.max(1e-12,Math.min(1e6,oldZoom*Math.exp(-e.deltaY*.001)));
+ const ratio=camera.zoom/oldZoom;
+ camera.pan=camera.pan.map((pan,i)=>pan+(pointer[i]-center[i]-pan)*(1-ratio));
+ redraw()
+},{passive:false});
 let fitted=false;new ResizeObserver(()=>{if(!fitted&&canvas.clientWidth&&canvas.clientHeight){fitted=true;fit()}else redraw()}).observe(canvas);fit();
 </script>
 </html>

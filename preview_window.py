@@ -1,7 +1,8 @@
 """Read-only embedded Qt viewer in an isolated companion process."""
 from html import escape
+import json
 from multiprocessing.connection import Client
-from PySide6.QtCore import QBuffer, QIODevice, Qt, QUrl, QTimer
+from PySide6.QtCore import QBuffer, QIODevice, Qt, QUrl, QTimer, Signal
 from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineUrlRequestInterceptor,
                                      QWebEngineUrlRequestJob, QWebEngineUrlScheme,
                                      QWebEngineUrlSchemeHandler)
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel, QLi
                                QVBoxLayout, QWidget)
 
 from preview_session import activate_foreground, allow_foreground, receive, send
+from base_preview import DISPLAY_MODE, REMEMBER_DISPLAY, display_preferences
 
 SCHEME = b'nms-preview'
 VIEWER = QUrl('nms-preview://viewer/index.html')
@@ -38,6 +40,19 @@ class ViewerContent(QWebEngineUrlSchemeHandler):
 
 
 class ViewerPage(QWebEnginePage):
+    display_changed = Signal(bool, str)
+
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        # Only the trusted local viewer can navigate or execute script. Accept
+        # three fixed messages, not paths, arbitrary commands or base data.
+        states = {'NMS_DISPLAY:off': (False, 'points'),
+                  'NMS_DISPLAY:points': (True, 'points'),
+                  'NMS_DISPLAY:shapes': (True, 'shapes')}
+        if message in states and self.url() == VIEWER:
+            self.display_changed.emit(*states[message])
+        else:
+            super().javaScriptConsoleMessage(level, message, line, source)
+
     def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
         return is_main_frame and url == VIEWER
 
@@ -46,7 +61,7 @@ class ViewerPage(QWebEnginePage):
 
 
 class PreviewWindow(QMainWindow):
-    def __init__(self, conn, entries, handoff=False, title='3D Base Viewer', parent_pid=None, companion=False):
+    def __init__(self, conn, entries, handoff=False, title='3D Base Viewer', parent_pid=None, companion=False, display=None):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(f'NMS Base Replicator — {title}')
@@ -57,6 +72,7 @@ class PreviewWindow(QMainWindow):
         self.handoff = handoff
         self.parent_pid = parent_pid
         self.current = None
+        self.display = display_preferences(display or {})
         self.companion_button = None
         # Off-the-record profile parented to the application, explicitly block all other requests.
         self.profile = QWebEngineProfile(QApplication.instance())
@@ -70,6 +86,7 @@ class PreviewWindow(QMainWindow):
         self.view = QWebEngineView(self)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.page = ViewerPage(self.profile, self.view)
+        self.page.display_changed.connect(self.change_display)
         self.view.setPage(self.page)
         self.view.loadFinished.connect(self.loaded)
         self.destroyed.connect(self.profile.deleteLater)
@@ -125,6 +142,19 @@ class PreviewWindow(QMainWindow):
     def loaded(self, ok):
         if not ok:
             self.statusBar().showMessage('Preview could not load. Close and reopen this window.')
+        else:
+            self.sync_display()
+
+    def sync_display(self):
+        self.page.runJavaScript('if(typeof applyDisplayPreference==="function")applyDisplayPreference('
+                                + json.dumps(self.display) + ')')
+
+    def change_display(self, remember, mode):
+        self.display = display_preferences({REMEMBER_DISPLAY: remember, DISPLAY_MODE: mode})
+        try:
+            send(self.conn, {'kind': 'display', **self.display})
+        except (OSError, EOFError):
+            self.close()
 
     def filter_items(self, text):
         needle = text.strip().casefold()
@@ -184,9 +214,13 @@ class PreviewWindow(QMainWindow):
                     self.raise_()
                     self.activateWindow()
                     activate_foreground(int(self.winId()))
+                elif message.get('kind') == 'display':
+                    self.display = display_preferences(message['display'])
+                    self.sync_display()
                 elif message.get('index') == self.current:
                     if message.get('kind') == 'preview':
-                        self.content.html = message['html'].encode('utf-8')
+                        self.content.html = message['html'].replace(
+                            '/*DISPLAY_PREF*/null', json.dumps(self.display), 1).encode('utf-8')
                         self.statusBar().showMessage(message['status'])
                     elif message.get('kind') == 'error':
                         self.content.html = ('<!doctype html><p>' + escape(message['details']) + '</p>').encode('utf-8')
@@ -230,7 +264,8 @@ def main(family, address, key):
         scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
         QWebEngineUrlScheme.registerScheme(scheme)
         app = QApplication(['NMS Base Replicator Viewer'])
-        window = PreviewWindow(conn, initial['entries'], initial['handoff'], initial['title'], initial['parent_pid'], initial.get('companion', False))
+        window = PreviewWindow(conn, initial['entries'], initial['handoff'], initial['title'], initial['parent_pid'],
+                               initial.get('companion', False), initial.get('display'))
         window.show()
         send(conn, {'kind': 'ready'})
         return app.exec()

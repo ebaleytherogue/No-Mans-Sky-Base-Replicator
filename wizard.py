@@ -99,7 +99,7 @@ class Wizard:
         try:
             if self.preview_windows is None:
                 from preview_session import PreviewWindows
-                self.preview_windows = PreviewWindows(self.root)
+                self.preview_windows = PreviewWindows(self.root, self.preferences)
             self.preview_windows.open(entries, self.preferences.folder(MODELS),
                                       self.queue_handoff if explorer else None, title,
                                       companion=self.queue_companion if companion_status(
