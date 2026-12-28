@@ -6,6 +6,8 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 
 ### Added
 
+- **Optional companion Aligner hand-offs (v1.6.0):** Send the exact full selected base from any viewer to a compatible NMS 3D Base Aligner installation, or receive a saved adjusted base into a new Replicator window with compatible workflow choices. Both applications stay independent; destination selection, original-file protection and normal export confirmations remain required. Configure or clear the companion folder in Preferences.
+
 - **GPU-accelerated 3D Shapes viewer:** Automatically prefers WebGL 2 when available, using hardware-instanced model geometry, cached GPU buffers, spatial culling and depth testing. Adds renderer selection, GPU resolution presets, adapter and draw-call diagnostics, and a repeatable three-second orbit benchmark. The original Canvas renderer remains available for compatibility and automatic fallback.
 
 - **Read-only 3D Base Viewer and Base Explorer:** Browse individual exports, export folders, gamesaves, and configured archive, shelf, and placeholder libraries; preview highlighted bases in independent, resizable offline windows. Includes Points and optional Shapes, camera controls, ground guides, electrical/logic visibility, elevation highlighting, and part search. A configurable shared model folder supports existing Aligner-compatible packs.

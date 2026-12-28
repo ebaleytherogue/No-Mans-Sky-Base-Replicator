@@ -71,7 +71,8 @@ class DuplicateBaseUI:
             messagebox.showinfo('Choose a finding', 'Highlight a finding to preview its records.', parent=self.root)
             return
         finding = self.findings[index]
-        entries = [PreviewEntry(member.record, self.source_path, path=(member.index,))
+        entries = [PreviewEntry(member.record, self.source_path, 'gamesave',
+                                (member.context, 'PlayerStateData', 'PersistentPlayerBases', member.index))
                    for member in finding.members
                    if isinstance(member.record, dict) and isinstance(member.record.get('Objects'), list)]
         self.wizard.open_previews(entries, title='Duplicate Base Records')
@@ -177,8 +178,11 @@ class DuplicateBaseUI:
         buttons.pack(fill="x", padx=14, pady=(4, 14))
         ttk.Button(buttons, text="Select for repair", command=approve).pack(side="right")
         ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right", padx=8)
-        ttk.Button(buttons, text='Preview Base', command=lambda: self.wizard.preview_base(
-            next(m.record for m in finding.members if m.index == choice.get()), self.source_path)).pack(side='left')
+        def preview():
+            member = next(m for m in finding.members if m.index == choice.get())
+            self.wizard.preview_base(member.record, self.source_path,
+                                     path=(member.context, 'PlayerStateData', 'PersistentPlayerBases', member.index))
+        ttk.Button(buttons, text='Preview Base', command=preview).pack(side='left')
 
     def _refresh_row(self, index):
         finding = self.findings[index]

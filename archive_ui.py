@@ -166,7 +166,8 @@ class ArchiveUI:
         def preview():
             row = tree.selection()
             if row:
-                self.wizard.preview_base(get_at(self.save, self.bases[int(row[0])].path), self.source)
+                self.wizard.preview_base(get_at(self.save, self.bases[int(row[0])].path), self.source,
+                                         path=self.bases[int(row[0])].path)
             else:
                 self.wizard.preview_base(None)
         ttk.Button(buttons, text='Preview Highlighted Base', command=preview).pack(side='left')
@@ -414,7 +415,8 @@ class ArchiveUI:
         update()
         ttk.Button(self.body, text='Preview Highlighted Base', command=lambda: self.wizard.preview_base(
             entries[int(tree.selection()[0])].record if tree.selection() else None,
-            entries[int(tree.selection()[0])].path if tree.selection() else None)).pack(anchor='w', pady=4)
+            entries[int(tree.selection()[0])].path if tree.selection() else None,
+            stored=entries[int(tree.selection()[0])] if tree.selection() else None)).pack(anchor='w', pady=4)
         self.wizard.navigation(self.open, 'Choose destination', pick)
 
     def restore_options(self, entry):
@@ -425,7 +427,7 @@ class ArchiveUI:
         ttk.Radiobutton(self.body, text='Restore to original location', variable=another, value=False).pack(anchor='w')
         ttk.Radiobutton(self.body, text='Restore to another location', variable=another, value=True).pack(anchor='w')
         ttk.Button(self.body, text='Preview Stored Base', command=lambda: self.wizard.preview_base(
-            entry.record, entry.path)).pack(anchor='w')
+            entry.record, entry.path, stored=entry)).pack(anchor='w')
         picker = self.wizard.base_picker('Destination for restore to another location', self.bases,
                                         lambda p: self.wizard.preview_picker(p, self.bases, self.save, self.source))
         def preview_original():
@@ -434,7 +436,7 @@ class ArchiveUI:
                 if existing is None:
                     messagebox.showinfo('Original location', 'No existing base at the original location.', parent=self.root)
                 else:
-                    self.wizard.preview_base(get_at(self.save, existing.path), self.source)
+                    self.wizard.preview_base(get_at(self.save, existing.path), self.source, path=existing.path)
             except (OSError, ValueError) as exc:
                 self.error(exc)
         ttk.Button(self.body, text='Preview Original Destination', command=preview_original).pack(anchor='w')

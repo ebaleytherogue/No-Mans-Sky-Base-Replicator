@@ -46,7 +46,7 @@ class ViewerPage(QWebEnginePage):
 
 
 class PreviewWindow(QMainWindow):
-    def __init__(self, conn, entries, handoff=False, title='3D Base Viewer', parent_pid=None):
+    def __init__(self, conn, entries, handoff=False, title='3D Base Viewer', parent_pid=None, companion=False):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(f'NMS Base Replicator — {title}')
@@ -57,6 +57,7 @@ class PreviewWindow(QMainWindow):
         self.handoff = handoff
         self.parent_pid = parent_pid
         self.current = None
+        self.companion_button = None
         # Off-the-record profile parented to the application, explicitly block all other requests.
         self.profile = QWebEngineProfile(QApplication.instance())
         self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
@@ -97,6 +98,8 @@ class PreviewWindow(QMainWindow):
                 self.send.clicked.connect(self.send_selected)
                 layout.addWidget(self.actions)
                 layout.addWidget(self.send)
+            if companion:
+                layout.addWidget(self.make_companion_button())
             split.addWidget(left)
             split.addWidget(self.view)
             split.setSizes([350, 1020])
@@ -105,7 +108,14 @@ class PreviewWindow(QMainWindow):
             if entries:
                 self.list.setCurrentRow(0)
         else:
-            self.setCentralWidget(self.view)
+            if companion:
+                panel = QWidget()
+                layout = QVBoxLayout(panel)
+                layout.addWidget(self.view, 1)
+                layout.addWidget(self.make_companion_button())
+                self.setCentralWidget(panel)
+            else:
+                self.setCentralWidget(self.view)
             if entries:
                 self.show_entry(0)
         self.timer = QTimer(self)
@@ -134,6 +144,8 @@ class PreviewWindow(QMainWindow):
         if item is None or item.isHidden():
             self.current = None
             self.details.clear()
+            if self.companion_button is not None:
+                self.companion_button.setEnabled(False)
             if self.handoff:
                 self.actions.clear()
                 self.send.setEnabled(False)
@@ -150,6 +162,8 @@ class PreviewWindow(QMainWindow):
 
     def show_entry(self, index):
         self.current = index
+        if self.companion_button is not None:
+            self.companion_button.setEnabled(True)
         if hasattr(self, 'details'):
             self.details.setPlainText('Loading preview…')
         self.statusBar().showMessage('Loading preview…')
@@ -185,6 +199,20 @@ class PreviewWindow(QMainWindow):
         except (OSError, EOFError, ValueError):
             self.close()
 
+    def make_companion_button(self):
+        self.companion_button = QPushButton('Send Base to NMS 3D Base Aligner')
+        self.companion_button.setEnabled(False)
+        self.companion_button.clicked.connect(self.send_companion)
+        return self.companion_button
+
+    def send_companion(self):
+        if self.current is not None:
+            try:
+                allow_foreground(self.parent_pid)
+                send(self.conn, {'kind': 'companion', 'index': self.current})
+            except (OSError, EOFError):
+                self.close()
+
     def send_selected(self):
         if self.current is not None and self.actions.currentText() in self.entries[self.current]['actions']:
             try:
@@ -202,7 +230,7 @@ def main(family, address, key):
         scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
         QWebEngineUrlScheme.registerScheme(scheme)
         app = QApplication(['NMS Base Replicator Viewer'])
-        window = PreviewWindow(conn, initial['entries'], initial['handoff'], initial['title'], initial['parent_pid'])
+        window = PreviewWindow(conn, initial['entries'], initial['handoff'], initial['title'], initial['parent_pid'], initial.get('companion', False))
         window.show()
         send(conn, {'kind': 'ready'})
         return app.exec()

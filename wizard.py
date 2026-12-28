@@ -12,6 +12,7 @@ from base_file_ui import gamesave_base_report, inspect_file, ownership_report, s
 from base_preview import (MODELS, PreviewEntry, REPLICATE, INSPECT, ARCHIVE, RESTORE, PLACEHOLDER,
                           file_entry, folder_entries, gamesave_entries, library_entries)
 from base_files import OwnershipOptions, replace_ownership
+from companion_handoff import ALIGNER, companion_status, clean_stale_snapshots, incoming_entry, launch_aligner
 from duplicate_base_ui import DuplicateBaseUI
 from bulk_export import (ALL, OTHER, current_player_profile, default_folder, export_bases,
                          export_record, owner_fields, classify, save_player, validate_folder_name)
@@ -45,6 +46,7 @@ class Wizard:
         self.replace_other_ownership = tk.BooleanVar(value=False)
         self.preferences = Preferences(root)
         self.preview_windows = None
+        self.incoming_source = None
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.archive = ArchiveUI(self)
         self.duplicate_base_ui = DuplicateBaseUI(self)
@@ -99,20 +101,24 @@ class Wizard:
                 from preview_session import PreviewWindows
                 self.preview_windows = PreviewWindows(self.root)
             self.preview_windows.open(entries, self.preferences.folder(MODELS),
-                                      self.queue_handoff if explorer else None, title)
+                                      self.queue_handoff if explorer else None, title,
+                                      companion=self.queue_companion if companion_status(
+                                          self.preferences.folder(ALIGNER))[0] else None)
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
             messagebox.showerror('3D viewer unavailable', f'{exc}\n\nInstall the viewer dependencies or use the current portable build.',
                                  parent=self.root)
 
-    def preview_base(self, record, source=None, title='3D Base Viewer'):
+    def preview_base(self, record, source=None, title='3D Base Viewer', *, path=(), stored=None):
         if record is None:
             messagebox.showinfo('Choose a base', 'Highlight a base first.', parent=self.root)
             return
-        self.open_previews([PreviewEntry(record, Path(source or 'Selected base'))], title=title)
+        kind = 'gamesave' if path else 'stored' if stored is not None else 'file'
+        self.open_previews([PreviewEntry(record, Path(source or 'Selected base'), kind, path, stored)], title=title)
 
     def preview_picker(self, picker, bases, save, path, title='3D Base Viewer'):
         index = picker.current()
-        self.preview_base(get_at(save, bases[index].path) if index >= 0 else None, path, title)
+        self.preview_base(get_at(save, bases[index].path) if index >= 0 else None, path, title,
+                          path=bases[index].path if index >= 0 else ())
 
     def show_explorer(self):
         self.page('Browse and Preview Bases', 'Choose a source to explore. Previewing does not modify any files.')
@@ -157,18 +163,65 @@ class Wizard:
         except (OSError, ValueError, TypeError) as exc:
             messagebox.showerror('Could not browse bases', str(exc), parent=self.root)
 
+    def foreground(self):
+        from preview_session import activate_foreground
+        if self.root.state() in ('iconic', 'withdrawn'):
+            self.root.deiconify()
+        self.root.lift()
+        target = self.root.grab_current() or self.root
+        if target is not self.root:
+            target.lift()
+        activate_foreground(target.winfo_id())
+        target.focus_set()
+        return target
+
+    def queue_companion(self, entry, window):
+        def send():
+            if window.closed:
+                return
+            parent = self.foreground()
+            try:
+                folder = self.preferences.folder(ALIGNER)
+                executable, status = companion_status(folder)
+                if executable is None:
+                    raise ReplicationError(status)
+                if not messagebox.askyesno('Send Base to NMS 3D Base Aligner',
+                                           f'Send "{entry.name}" to a new Aligner window?\n\n'
+                                           'A temporary copy will be created. Your original and current workflow will remain unchanged.',
+                                           parent=parent):
+                    window.raise_()
+                    return
+                launch_aligner(entry, folder)
+                # Starting a process is not confirmation that it loaded the base.
+            except (OSError, ValueError, TypeError, RecursionError) as exc:
+                messagebox.showerror('Could not send base to Aligner', str(exc), parent=parent)
+                window.raise_()
+        self.root.after_idle(send)
+
+    def receive_companion(self, path):
+        self.foreground()
+        try:
+            entry = incoming_entry(path)
+        except (OSError, ValueError, TypeError, RecursionError) as exc:
+            messagebox.showerror('Invalid incoming base', str(exc), parent=self.root)
+            self.show_workflow()
+            return
+        self.incoming_source = entry.source
+        self.page('Base received from NMS 3D Base Aligner',
+                  f'{entry.name}\n{entry.source}\nChoose a compatible workflow. Nothing has been imported or modified.')
+        def choose(action):
+            if not self.send_to_workflow(entry, action):
+                messagebox.showinfo('Workflow not started', 'No workflow was started. Choose a workflow or return to Workflows.',
+                                    parent=self.root)
+        for action in entry.actions:
+            ttk.Button(self.body, text=action, command=lambda a=action: choose(a)).pack(fill='x', ipady=5, pady=4)
+        ttk.Button(self.body, text='Preview Base', command=lambda: self.open_previews([entry])).pack(fill='x', ipady=5, pady=4)
+        self.navigation(self.show_workflow, back_label='Cancel / Return to Workflows')
+
     def queue_handoff(self, entry, action, window):
         def send():
-            from preview_session import activate_foreground
             # Restore and activate the main app before any owned file or confirmation dialog opens.
-            if self.root.state() in ('iconic', 'withdrawn'):
-                self.root.deiconify()
-            self.root.lift()
-            target = self.root.grab_current() or self.root
-            if target is not self.root:
-                target.lift()
-            activate_foreground(target.winfo_id())
-            target.focus_set()
+            self.foreground()
             if not self.send_to_workflow(entry, action):
                 try:
                     window.raise_()
@@ -185,7 +238,8 @@ class Wizard:
                                 parent=modal)
             return
         self.root.lift()
-        if self.body.winfo_children()[0].cget('text') not in ('Choose a Workflow', 'Browse and Preview Bases'):
+        if self.body.winfo_children()[0].cget('text') not in ('Choose a Workflow', 'Browse and Preview Bases',
+                                                               'Base received from NMS 3D Base Aligner'):
             if not messagebox.askyesno('Change workflow?', 'Leave the current workflow and use this base instead?',
                                         parent=self.root):
                 return
@@ -368,6 +422,8 @@ class Wizard:
         ttk.Button(row, text="Browse…", command=browse).pack(side="right", padx=(8, 0))
 
     def remember_loaded_path(self, variable, path):
+        if path == self.incoming_source:
+            return
         if self.browsed_paths.get(str(variable)) != path:
             self.last_load_directory = path.parent
             self.browsed_paths[str(variable)] = path
@@ -576,6 +632,7 @@ class Wizard:
                 return
             source_info = self.source_bases[source_index]
             self.source_record = get_at(self.source_data, source_info.path)
+        source_record_path = source_info.path if self.mode.get() != 2 else ()
         source_name = self.source_record.get("Name") or self.source_path.stem
         count = len(self.source_record["Objects"])
         self.page("4 of 4  |  Review and export",
@@ -589,9 +646,10 @@ class Wizard:
         previews = ttk.Frame(self.body)
         previews.pack(fill='x')
         ttk.Button(previews, text='Preview Source Base', command=lambda: self.preview_base(
-            self.source_record, self.source_path, 'Source Base Preview')).pack(side='left')
+            self.source_record, self.source_path, 'Source Base Preview',
+            path=source_record_path)).pack(side='left')
         ttk.Button(previews, text='Preview Destination Base', command=lambda: self.preview_base(
-            self.target_record(), self.destination_path, 'Destination Base Preview')).pack(side='left', padx=8)
+            self.target_record(), self.destination_path, 'Destination Base Preview', path=self.target.path)).pack(side='left', padx=8)
         self.player_profile = current_player_profile(self.destination_save)
         self.player_ids = save_player(self.destination_save)
         if not self.player_profile:
@@ -676,6 +734,13 @@ if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == '--preview-child':
         from preview_window import main as preview_main
         sys.exit(preview_main(*sys.argv[2:]))
+    import argparse
+    parser = argparse.ArgumentParser(description='NMS Base Replicator desktop GUI')
+    parser.add_argument('--source-base', help='Absolute path to an adjusted .nmsbase file')
+    args = parser.parse_args()
+    clean_stale_snapshots()
     root = tk.Tk()
-    Wizard(root)
+    wizard = Wizard(root)
+    if args.source_base is not None:
+        root.after(100, lambda: wizard.receive_companion(args.source_base))
     root.mainloop()

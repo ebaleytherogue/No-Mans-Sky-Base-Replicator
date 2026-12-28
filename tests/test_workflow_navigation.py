@@ -137,6 +137,82 @@ class WorkflowNavigationTests(unittest.TestCase):
                 wizard.send_to_workflow.assert_called_once_with(entry, REPLICATE)
                 self.assertEqual(viewer.raise_.call_count, 0 if completed else 1)
 
+    def test_companion_incoming_requires_explicit_destination(self):
+        base = dict(Name='From Aligner', GalacticAddress='0xAAA', Objects=[])
+        source = self.directory / 'adjusted.nmsbase'
+        source.write_bytes(serialize_json(base))
+        original = source.read_bytes()
+        destination = self.directory / 'save.json'
+        destination.write_bytes(serialize_json({'PlayerStateData': {'PersistentPlayerBases': [base]}}))
+        before = destination.read_bytes()
+        self.wizard.receive_companion(str(source))
+        self.assertEqual(self.heading(), 'Base received from NMS 3D Base Aligner')
+        self.assertEqual([b.cget('text') for b in self.buttons()],
+                         ['Replicate a Base', 'Inspect or Repair Base File', 'Preview Base', 'Cancel / Return to Workflows'])
+        with patch('wizard.filedialog.askopenfilename', return_value='') as picker, \
+                patch('wizard.messagebox.showinfo'):
+            self.click('Replicate a Base')
+        picker.assert_called_once()
+        self.assertEqual(self.heading(), 'Base received from NMS 3D Base Aligner')
+        with patch('wizard.filedialog.askopenfilename', return_value=str(destination)):
+            self.click('Replicate a Base')
+        self.assertEqual(self.wizard.source_record, base)
+        self.assertEqual(self.wizard.target_picker.current(), -1)
+        self.assertEqual(self.wizard.source_path, source)
+        self.assertEqual(destination.read_bytes(), before)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertNotIn(str(self.wizard.source), self.wizard.browsed_paths)
+
+    def test_invalid_incoming_returns_to_landing(self):
+        with patch('wizard.messagebox.showerror') as error:
+            self.wizard.receive_companion(str(self.directory / 'missing.nmsbase'))
+        error.assert_called_once()
+        self.assertEqual(self.heading(), 'Choose a Workflow')
+
+    def test_companion_cancel_and_failure_leave_active_workflow(self):
+        from companion_handoff import ALIGNER
+        from base_preview import file_entry
+        path = self.directory / 'test.nmsbase'
+        path.write_bytes(serialize_json(dict(Name='Base', GalacticAddress='0x1', Objects=[])))
+        self.click('Replicate a Base')
+        self.wizard.preferences.update({ALIGNER: str(self.directory)})
+        window = Mock(closed=False)
+        with patch('wizard.companion_status', return_value=(self.directory / 'aligner.exe', 'OK')), \
+                patch('wizard.launch_aligner') as launch, \
+                patch('wizard.messagebox.askyesno', return_value=False):
+            self.wizard.queue_companion(file_entry(path), window)
+            self.root.update_idletasks()
+            launch.assert_not_called()
+        window.raise_.assert_called_once()
+        with patch('wizard.companion_status', return_value=(self.directory / 'aligner.exe', 'OK')), \
+                patch('wizard.launch_aligner', side_effect=OSError('failed')), \
+                patch('wizard.messagebox.askyesno', return_value=True), \
+                patch('wizard.messagebox.showerror') as error:
+            self.wizard.queue_companion(file_entry(path), window)
+            self.root.update_idletasks()
+        error.assert_called_once()
+        self.assertEqual(window.raise_.call_count, 2)
+        self.assertEqual(self.heading(), '1 of 4  |  Choose replication method')
+
+    def test_review_preview_retains_exact_gamesave_path(self):
+        base = dict(Name='Base', GalacticAddress='0xAAA', Objects=[])
+        source = self.directory / 'save.json'
+        source.write_bytes(serialize_json({'PlayerStateData': {'PersistentPlayerBases': [
+            base, {**base, 'GalacticAddress':'0xBBB'}]}}))
+        self.click('Replicate a Base')
+        self.click('Next')
+        self.wizard.destination.set(str(source))
+        self.click('Load bases')
+        self.wizard.source_picker.current(0)
+        self.wizard.target_picker.current(1)
+        self.click('Review')
+        with patch.object(self.wizard, 'open_previews') as preview:
+            self.click('Preview Source Base')
+            entry = preview.call_args.args[0][0]
+            self.assertEqual(entry.kind, 'gamesave')
+            self.assertEqual(entry.path, ('PlayerStateData', 'PersistentPlayerBases', 0))
+            entry.recheck()
+
     def test_replication_completes_and_returns_to_landing(self):
         source = dict(Name='Source', GalacticAddress='0xAAA', Position=[1, 2, 3],
                       Forward=[0, 0, 1], Owner={'UID': 'player'},

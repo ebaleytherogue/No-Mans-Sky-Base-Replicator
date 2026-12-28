@@ -44,6 +44,25 @@ For replication choose the destination gamesave (the same or a different save fo
 
 The renderer runs offline in an isolated embedded Qt WebEngine companion process; it receives only preview data through local process communication and cannot write your base or gamesave. If it cannot start, the main wizard remains available.
 
+## Optional companion app: NMS 3D Base Aligner (v1.6.0 and later)
+
+The [No-Mans-Sky-3D-Base-Aligner](https://github.com/ebaleytherogue/No-Mans-Sky-3D-Base-Aligner) remains a separate application. Install neither, either, or both independently; no shared settings or runtime is required.
+
+1. In the Replicator, open **File > Preferences**, set **Location of NMS 3D Base Aligner** to the extracted folder containing `NMS-Base-Aligner.exe` and `nms-base-handoff-v1.txt`, and save. This setting persists independently of **Remember browsed locations**. Clear it to disable hand-offs.
+2. The intended compatible pairing is Replicator v1.6.0 and Aligner v1.4.0 or later builds supporting protocol v1. The exact marker text must be `NMS_BASE_HANDOFF_V1:aligner` beside the Aligner EXE and `NMS_BASE_HANDOFF_V1:replicator` beside the Replicator EXE. Older markerless builds are not compatible; the marker indicates capability, not authenticity or security.
+3. Open any Replicator viewer, choose the desired base, and click **Send Base to NMS 3D Base Aligner**. Confirm Yes to open a new independent Aligner window in Single Base mode. The control is available only when the configured companion is compatible when opening the viewer. Reopen viewers after changing Preferences; compatibility is checked again before launch. The existing explorer-only **Send Base to Workflow** is unchanged.
+4. The Replicator rechecks the exact displayed record and creates a unique full raw `.nmsbase` snapshot, including metadata, ownership, hidden logic and connections. Changed inputs are rejected; reopen the preview to refresh. The snapshot lives under the app-owned temporary `NMSBaseReplicator/hand-off` folder. Successful launches retain snapshots for startup/retry; startup cleanup removes only recognized snapshots older than seven days. Failed launches clean up their own snapshots. Save adjusted bases to a **new permanent file outside that temporary folder**. The Replicator does not delete user-saved adjusted bases.
+5. After saving an adjusted base in the Aligner, use its optional Replicator hand-off. In a fresh Replicator GUI window, the received source is already selected: choose **Replicate a Base** (when the file has a galactic address), **Inspect or Repair Base File**, **Preview Base**, or **Cancel / Return to Workflows**. Replication still requires selecting the destination gamesave and destination base and confirming the normal export. Restore from a catalog requires its sidecar and is not offered for a standalone incoming file. No automatic import, replication, overwrite, or gamesave mutation occurs.
+
+Windows GUI launch syntax (absolute paths, quoted when used in PowerShell):
+
+```powershell
+& "C:\Apps\NMS Base Replicator\NMS Base Replicator.exe" --source-base "C:\Bases\My adjusted base.nmsbase"
+& "C:\Apps\NMS Base Aligner\NMS-Base-Aligner.exe" --open-base "C:\Bases\My base.nmsbase"
+```
+
+For a source checkout, `python wizard.py --source-base "C:\Bases\My adjusted base.nmsbase"` is equivalent to the Replicator GUI launch. This is distinct from the existing `main.py` batch replication CLI. A received base does not become a remembered input folder merely by being handed off. Both apps stay open; foreground activation is best-effort under Windows restrictions. A launched process is not confirmation of successful loading. All processing remains local and offline.
+
 ## Bulk base export
 
 Open **Bulk Base Export** and choose a full NMSE gamesave JSON export. The same commands are available on the loaded base selection screens. Both commands use the full gamesave and process bases in their saved order.

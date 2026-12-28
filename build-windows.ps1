@@ -85,6 +85,11 @@ VSVersionInfo(
             throw "Bundle is missing $required."
         }
     }
+    $handoffMarker = Join-Path $bundle 'nms-base-handoff-v1.txt'
+    Set-Content -LiteralPath $handoffMarker -Encoding ASCII -Value 'NMS_BASE_HANDOFF_V1:replicator'
+    if ((Get-Content -LiteralPath $handoffMarker -Raw).Trim() -cne 'NMS_BASE_HANDOFF_V1:replicator') {
+        throw "Bundle hand-off protocol marker is invalid."
+    }
     $exeVersion = (Get-Item -LiteralPath "$bundle/$name.exe").VersionInfo
     if ($exeVersion.FileVersion -ne $releaseVersion -or $exeVersion.ProductVersion -ne $releaseVersion) {
         throw "The built EXE does not report the expected version '$releaseVersion'."
@@ -99,7 +104,7 @@ VSVersionInfo(
     }
     Copy-Item -LiteralPath README.md -Destination "$bundle/Windows-Quick-Start.md"
     Copy-Item -LiteralPath "Python Examples" -Destination $bundle -Recurse
-    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_gpu.js", "preview_models.py", "preview_session.py", "preview_window.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
+    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_gpu.js", "preview_models.py", "preview_session.py", "preview_window.py", "companion_handoff.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
     Copy-Item -LiteralPath README.md -Destination "$bundle/Python Examples/README.md"
     Expand-Archive -LiteralPath Base_Replicator_Base_Templates.zip -DestinationPath "$bundle/Placeholder_Bases"
     & $Python -c "import sys; from pathlib import Path; from archive import discover_templates; discover_templates(Path(sys.argv[1]))" "$bundle/Placeholder_Bases"

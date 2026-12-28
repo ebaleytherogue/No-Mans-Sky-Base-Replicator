@@ -46,6 +46,32 @@ class PreviewSessionTests(unittest.TestCase):
             with self.assertRaises(Empty):
                 session.messages.get_nowait()
 
+    def test_companion_pipe_separate_from_explorer_workflows(self):
+        process = Mock()
+        process.poll.return_value = 0
+        entry = PreviewEntry({'Name':'Test','GalacticAddress':'0x1','Objects':[]}, Path('test.nmsbase'))
+        for enabled in (True, False):
+            with patch('preview_session.subprocess.Popen', return_value=process) as launch:
+                session = Session(None, [entry], '', None, 'Single preview', Mock() if enabled else None)
+            self.addCleanup(session.close)
+            family, address, key = launch.call_args.args[0][-3:]
+            with Client(address, family=family, authkey=bytes.fromhex(key)) as connection:
+                initial = receive(connection)
+                self.assertEqual(initial['companion'], enabled)
+                self.assertFalse(initial['handoff'])
+                self.assertEqual(initial['entries'][0]['actions'], [])
+                send(connection, {'kind':'companion','index':-1})
+                send(connection, {'kind':'companion','index':True})
+                send(connection, {'kind':'handoff','index':0,'action':REPLICATE})
+                send(connection, {'kind':'companion','index':0})
+                send(connection, {'kind':'ready'})
+                self.assertEqual(session.messages.get(timeout=2)[0], 'connected')
+                if enabled:
+                    self.assertEqual(session.messages.get(timeout=2), ('companion', entry))
+                self.assertEqual(session.messages.get(timeout=2)[0], 'ready')
+                with self.assertRaises(Empty):
+                    session.messages.get_nowait()
+
     def test_windows_native_focus_uses_specific_process_and_top_level_handle(self):
         user32 = Mock()
         user32.AllowSetForegroundWindow.return_value = 1

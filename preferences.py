@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from replicator import ReplicationError, load_json, serialize_json
 from base_preview import MODELS, model_folder_valid
+from companion_handoff import ALIGNER, companion_status
 
 
 GAMESAVES = 'Gamesave files location'
@@ -16,7 +17,7 @@ GAMESAVE_REPORTS = 'Gamesave Base Report output folder'
 OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
 DUPE_REPAIR_FOLDER = 'Duplicate Base Repair output folder'
 FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
-           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS)
+           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS, ALIGNER)
 PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER,)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
@@ -26,7 +27,8 @@ def normalize_folder_path(value):
     """Return a nonempty folder path using the current platform's separators."""
     if value in (None, ''):
         return ''
-    return os.path.normpath(os.fspath(value).strip())
+    stripped = os.fspath(value).strip()
+    return os.path.normpath(stripped) if stripped else ''
 
 
 class Preferences:
@@ -43,6 +45,7 @@ class Preferences:
             GAMESAVE_REPORTS: '',
             DUPE_REPAIR_FOLDER: '',
             MODELS: '',
+            ALIGNER: '',
             OWNERSHIP_REPORT_FOLDER: '',
             REMEMBER_FOLDERS: True,
             REMEMBER_WINDOW: False,
@@ -149,6 +152,14 @@ class Preferences:
             row.pack(fill='x', pady=(0, 8))
             ttk.Entry(row, width=60, textvariable=variable).pack(side='left', fill='x', expand=True)
             ttk.Button(row, text='Browse…', command=lambda var=variable: browse(var)).pack(side='right', padx=8)
+            if key == ALIGNER:
+                ttk.Button(row, text='Clear', command=lambda var=variable: var.set('')).pack(side='right')
+                status = ttk.Label(panel, wraplength=620)
+                status.pack(anchor='w', pady=(0, 8))
+                def aligner_status(*_, var=variable, label=status):
+                    label.configure(text=companion_status(normalize_folder_path(var.get()))[1])
+                variable.trace_add('write', aligner_status)
+                aligner_status()
             if key == MODELS:
                 status = ttk.Label(panel, wraplength=620)
                 status.pack(anchor='w', pady=(0, 8))

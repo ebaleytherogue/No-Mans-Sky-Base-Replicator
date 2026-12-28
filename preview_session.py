@@ -58,9 +58,10 @@ def receive(connection):
 
 
 class Session:
-    def __init__(self, manager, entries, model_folder, handoff, title):
+    def __init__(self, manager, entries, model_folder, handoff, title, companion=None):
         self.manager, self.entries, self.handoff = manager, entries, handoff
         self.model_folder, self.title = model_folder, title
+        self.companion = companion
         self.messages = Queue()
         self.outgoing = Queue()
         self.connected = False
@@ -89,7 +90,7 @@ class Session:
             with self.listener.accept() as conn:
                 self.messages.put(('connected', None))
                 send(conn, {'title': self.title, 'handoff': self.handoff is not None,
-                            'parent_pid': os.getpid(),
+                            'parent_pid': os.getpid(), 'companion': self.companion is not None,
                             'entries': [{'label': e.label, 'search': e.label + ' ' + str(e.source)
                                          + ' ' + str(e.record.get('GalacticAddress','')),
                                          'actions': list(e.actions) if self.handoff else []}
@@ -97,6 +98,8 @@ class Session:
                 while not self.closed:
                     if conn.poll(.05):
                         request = receive(conn)
+                        if not isinstance(request, dict):
+                            continue
                         index = request.get('index')
                         kind = request.get('kind')
                         if type(index) is int and 0 <= index < len(self.entries):
@@ -111,6 +114,8 @@ class Session:
                                     send(conn, {'kind': 'error', 'index': index, 'details': str(exc)})
                             elif kind == 'handoff' and self.handoff and request.get('action') in entry.actions:
                                 self.messages.put(('handoff', (entry, request['action'])))
+                            elif kind == 'companion' and self.companion:
+                                self.messages.put(('companion', entry))
                         elif kind == 'ready':
                             self.messages.put(('ready', None))
                     try:
@@ -149,10 +154,10 @@ class PreviewWindows:
         self.sessions = []
         self.timer = root.after(100, self.tick)
 
-    def open(self, entries, model_folder, handoff=None, title='3D Base Viewer'):
+    def open(self, entries, model_folder, handoff=None, title='3D Base Viewer', companion=None):
         if importlib.util.find_spec('PySide6') is None:
             raise ImportError('PySide6 is not installed in this Python environment.')
-        session = Session(self, entries, model_folder, handoff, title)
+        session = Session(self, entries, model_folder, handoff, title, companion)
         self.sessions.append(session)
         return session
 
@@ -166,6 +171,8 @@ class PreviewWindows:
                         session.connected = True
                     elif kind == 'handoff':
                         session.handoff(*value, session)
+                    elif kind == 'companion':
+                        session.companion(value, session)
             except Empty:
                 pass
             if session.process.poll() is not None or (not session.connected and time.monotonic() - session.started > 30):
