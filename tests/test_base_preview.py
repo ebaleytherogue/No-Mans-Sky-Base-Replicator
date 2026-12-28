@@ -67,6 +67,8 @@ class PreviewTests(unittest.TestCase):
         self.assertNotIn('private-player-id', html)
         self.assertNotIn('Download adjusted', html)
         self.assertIn('connect-src \'none\'', html)
+        self.assertIn('class PreviewGPU', html)
+        self.assertNotIn('/*PREVIEW_GPU*/', html)
 
     def test_exact_record_path_and_stale_handoff(self):
         first, second = record(), record(address='0xFF')

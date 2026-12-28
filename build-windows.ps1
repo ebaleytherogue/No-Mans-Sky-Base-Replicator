@@ -67,16 +67,20 @@ VSVersionInfo(
 "@ | Set-Content -LiteralPath $versionFile -Encoding ASCII
 
     # PyInstaller resolves relative data paths against the generated spec directory.
+    $viewerGpu = Join-Path $PSScriptRoot 'preview_gpu.js'
+    if (!(Test-Path -LiteralPath $viewerGpu -PathType Leaf)) {
+        throw "Viewer GPU renderer was not found at '$viewerGpu'."
+    }
     $viewerHtml = Join-Path $PSScriptRoot 'base_preview.html'
     if (!(Test-Path -LiteralPath $viewerHtml -PathType Leaf)) {
         throw "Viewer HTML template was not found at '$viewerHtml'."
     }
-    & $Python -m PyInstaller --noconfirm --onedir --windowed --name $name --specpath build --add-data "$viewerHtml;." --version-file $versionFile wizard.py
+    & $Python -m PyInstaller --noconfirm --onedir --windowed --name $name --specpath build --add-data "$viewerHtml;." --add-data "$viewerGpu;." --version-file $versionFile wizard.py
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller failed with exit code $LASTEXITCODE."
     }
     $bundle = "dist/$name"
-    foreach ($required in @("$name.exe", "_internal/_tkinter.pyd", "_internal/_tcl_data/init.tcl", "_internal/_tk_data/tk.tcl", "_internal/base_preview.html", "_internal/PySide6/QtWebEngineProcess.exe")) {
+    foreach ($required in @("$name.exe", "_internal/_tkinter.pyd", "_internal/_tcl_data/init.tcl", "_internal/_tk_data/tk.tcl", "_internal/base_preview.html", "_internal/preview_gpu.js", "_internal/PySide6/QtWebEngineProcess.exe")) {
         if (!(Test-Path -LiteralPath "$bundle/$required" -PathType Leaf)) {
             throw "Bundle is missing $required."
         }
@@ -95,7 +99,7 @@ VSVersionInfo(
     }
     Copy-Item -LiteralPath README.md -Destination "$bundle/Windows-Quick-Start.md"
     Copy-Item -LiteralPath "Python Examples" -Destination $bundle -Recurse
-    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_models.py", "preview_session.py", "preview_window.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
+    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_gpu.js", "preview_models.py", "preview_session.py", "preview_window.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
     Copy-Item -LiteralPath README.md -Destination "$bundle/Python Examples/README.md"
     Expand-Archive -LiteralPath Base_Replicator_Base_Templates.zip -DestinationPath "$bundle/Placeholder_Bases"
     & $Python -c "import sys; from pathlib import Path; from archive import discover_templates; discover_templates(Path(sys.argv[1]))" "$bundle/Placeholder_Bases"

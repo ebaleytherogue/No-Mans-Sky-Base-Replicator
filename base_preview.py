@@ -141,7 +141,8 @@ def render_preview(record, label, model_folder=''):
     payload = preview_payload(record, label, model_folder)
     encoded = json.dumps(payload, allow_nan=False).replace('<', '\\u003c').replace('&', '\\u0026')
     template = Path(__file__).with_name('base_preview.html').read_text(encoding='utf-8')
-    return template.replace('/*PREVIEW_DATA*/null', encoded), payload
+    gpu_source = Path(__file__).with_name('preview_gpu.js').read_text(encoding='utf-8')
+    return template.replace('/*PREVIEW_GPU*/', gpu_source).replace('/*PREVIEW_DATA*/null', encoded), payload
 
 
 def metadata(entry):

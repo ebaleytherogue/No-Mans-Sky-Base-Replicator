@@ -26,3 +26,5 @@ The embedded viewer uses PySide6 and Qt WebEngine in a separate process. Those d
 their third-party components retain their respective licenses; they are not relicensed by the
 Replicator's MIT license. Distributors must retain applicable notices and meet the distribution
 requirements for the particular Qt/PySide6 packages they bundle.
+
+The v1.5.0 Shapes renderer uses native WebGL 2 shaders and JavaScript written for this project under the repository MIT license. It does not bundle Three.js or any additional third-party rendering library, and it does not access a CDN.
