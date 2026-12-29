@@ -14,7 +14,3 @@ This release improves the 3D Base Viewer's navigation and display preferences, b
 - A base without usable matching models temporarily falls back to Points without discarding a remembered Shapes preference. Unchecking Remember leaves the current view intact and returns subsequent bases to Points.
 
 The viewer remains read-only and operates offline. No new dependencies or changes to base and gamesave formats are required.
-
-### Pre-release Verification (Development Status)
-
-The Python suite completed 83 tests (82 passed, one skipped); both JavaScript renderer harnesses passed, including pointer anchoring, zoom limits, display preference changes, missing-model fallback, preference persistence and local viewer messaging. The real Qt WebEngine smoke test exited without reporting a rendering result in the development environment. Interactive desktop verification with the portable build remains required.

@@ -1,5 +1,7 @@
 """Persist and edit the wizard's folder and window preferences."""
 import os
+import ctypes
+from ctypes import wintypes
 from pathlib import Path
 import re
 import sys
@@ -21,6 +23,60 @@ FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
 PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER,)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
+PREFERENCES_POSITION = 'preferences_window_position'
+
+
+def monitor_work_area(widget, rect, nearest=False):
+    """Find the usable monitor containing a rectangle, including negative coordinates."""
+    if sys.platform == 'win32':
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [('size', wintypes.DWORD), ('monitor', wintypes.RECT),
+                        ('work', wintypes.RECT), ('flags', wintypes.DWORD)]
+
+        user32 = ctypes.windll.user32
+        monitor_from_rect = user32.MonitorFromRect
+        monitor_from_rect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
+        monitor_from_rect.restype = wintypes.HANDLE
+        monitor = monitor_from_rect(ctypes.byref(wintypes.RECT(*rect)), 2 if nearest else 0)
+        if not monitor:
+            return None
+        get_info = user32.GetMonitorInfoW
+        get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
+        get_info.restype = wintypes.BOOL
+        info = MonitorInfo()
+        info.size = ctypes.sizeof(info)
+        if get_info(monitor, ctypes.byref(info)):
+            return info.work.left, info.work.top, info.work.right, info.work.bottom
+    # Tk virtual desktop fallback for other platforms.
+    x, y = widget.winfo_vrootx(), widget.winfo_vrooty()
+    area = x, y, x + widget.winfo_vrootwidth(), y + widget.winfo_vrootheight()
+    if nearest or (rect[0] < area[2] and rect[2] > area[0]
+                   and rect[1] < area[3] and rect[3] > area[1]):
+        return area
+    return None
+
+
+def preferences_location(root, dialog, saved):
+    """Restore a reachable title bar, otherwise center on the main window."""
+    width, height = dialog.winfo_reqwidth(), dialog.winfo_reqheight()
+    if (isinstance(saved, list) and len(saved) == 2
+            and all(type(value) is int and -(2**31) <= value < 2**31 - width - height
+                    for value in saved)):
+        x, y = saved
+        title = (x, y, x + width, y + 24)
+        area = monitor_work_area(dialog, title)
+        if (area and area[1] <= y and y + 24 <= area[3]
+                and min(title[2], area[2]) - max(x, area[0]) >= 64):
+            return x, y
+    px, py = root.winfo_x(), root.winfo_y()
+    pw, ph = root.winfo_width(), root.winfo_height()
+    x, y = px + (pw - width) // 2, py + (ph - height) // 2
+    area = monitor_work_area(root, (px, py, px + pw, py + ph), nearest=True)
+    if area:
+        left, top, right, bottom = area
+        x = max(left, min(x, right - width))
+        y = max(top, min(y, bottom - height))
+    return x, y
 
 
 def normalize_folder_path(value):
@@ -49,6 +105,7 @@ class Preferences:
             OWNERSHIP_REPORT_FOLDER: '',
             REMEMBER_FOLDERS: True,
             REMEMBER_WINDOW: False,
+            PREFERENCES_POSITION: [],
             REMEMBER_DISPLAY: False,
             DISPLAY_MODE: 'points',
         }
@@ -137,6 +194,7 @@ class Preferences:
 
     def show(self, on_save, on_cancel=None):
         dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
         dialog.title('Preferences')
         dialog.transient(self.root)
         panel = ttk.Frame(dialog, padding=16)
@@ -181,11 +239,15 @@ class Preferences:
         def save():
             changes = {key: normalize_folder_path(variable.get()) for key, variable in folders.items()}
             changes.update({REMEMBER_FOLDERS: remember_folders.get(), REMEMBER_WINDOW: remember_window.get()})
+            changes[PREFERENCES_POSITION] = ([dialog.winfo_x(), dialog.winfo_y()]
+                                             if remember_window.get() else [])
             if self.update(changes):
                 dialog.destroy()
                 on_save()
 
         def cancel():
+            if self.values[REMEMBER_WINDOW]:
+                self.update({PREFERENCES_POSITION: [dialog.winfo_x(), dialog.winfo_y()]})
             dialog.destroy()
             if on_cancel is not None:
                 on_cancel()
@@ -193,4 +255,11 @@ class Preferences:
         ttk.Button(panel, text='Save', command=save).pack(side='right', pady=(12, 0))
         ttk.Button(panel, text='Cancel', command=cancel).pack(side='right', padx=8, pady=(12, 0))
         dialog.protocol('WM_DELETE_WINDOW', cancel)
+        dialog.update_idletasks()
+        saved = self.values[PREFERENCES_POSITION] if self.values[REMEMBER_WINDOW] else None
+        x, y = preferences_location(self.root, dialog, saved)
+        # A literal '+' prefix uses absolute desktop coordinates in Tk, even
+        # when the following number is negative (a monitor left of or above primary).
+        dialog.geometry(f'+{x}+{y}')
+        dialog.deiconify()
         dialog.grab_set()

@@ -6,6 +6,8 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 
 ### Added
 
+- **Recursive Base Ownership Report (v1.6.2):** Choose whether to include sub-folders immediately after selecting the source folder. The consolidated CSV includes each export's full source folder, local file modification timestamp, and saved base-part count. Progress and an expanded completion summary show cataloged files, folders, parsing results and skipped inaccessible paths; source exports remain untouched.
+
 - **Remember viewer display (v1.6.1):** A new Remember checkbox beside Display retains Points or Shapes across bases and application restarts. Points remains the default when Remember is unchecked; bases without usable meshes fall back to Points without forgetting a saved Shapes preference.
 
 - **Optional companion Aligner hand-offs (v1.6.0):** Send the exact full selected base from any viewer to a compatible NMS 3D Base Aligner installation, or receive a saved adjusted base into a new Replicator window with compatible workflow choices. Both applications stay independent; destination selection, original-file protection and normal export confirmations remain required. Configure or clear the companion folder in Preferences.
@@ -17,9 +19,13 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 
 ### Changed
 
+- **Base Ownership Report column layout (v1.6.2):** Place the owner username immediately before the owner user ID, the source folder immediately after the filename, and parsing status immediately after Forward Z as the last column. Preserve existing metadata and error descriptions.
+
 - **Redesigned Windows workflow selection:** The opening screen now presents all eight workflows as equally sized, dedicated buttons, with **Replicate a Base** launching its own four-step wizard. The landing page no longer has a page number or Next button, and workflow navigation provides a clear return to the selection screen without changing the underlying base management operations.
 
 ### Fixed
+
+- **Preferences window location (v1.6.2):** Remember the Preferences window's own location across openings and sessions when Remember window location is enabled, including when closed with Cancel or the title-bar X. Otherwise, or if the saved location is no longer reachable, center Preferences over the main application window without changing its size.
 
 - **Pointer-centered viewer zoom (v1.6.1):** Mouse-wheel zoom now follows the pointer in Points and Shapes, matching the Aligner's navigation behavior while preserving orbit, pan and zoom limits.
 

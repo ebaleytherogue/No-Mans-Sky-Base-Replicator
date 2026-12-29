@@ -1,7 +1,11 @@
 """Create an offline CSV catalog from raw NMSE base exports."""
 import csv
+from dataclasses import dataclass
+from datetime import datetime
 from io import StringIO
 import json
+import os
+from pathlib import Path
 
 from base_files import PLANETARY_TYPES, base_files_in, current_type, decode_base, is_vector
 from bulk_export import INVALID_FILENAME, candidates, fields, galaxy_index, packed_galactic_address
@@ -10,9 +14,9 @@ from replicator import OutputExistsError, ReplicationError, write_outputs
 
 
 OWNER_COLUMNS = {
+    'USN': 'Owner username (Owner.USN)',
     'UID': 'Owner user ID (Owner.UID)',
     'LID': 'Owner local ID (Owner.LID)',
-    'USN': 'Owner username (Owner.USN)',
     'PTK': 'Owner platform (Owner.PTK)',
     'TS': 'Owner timestamp (Owner.TS)',
 }
@@ -33,17 +37,31 @@ ADDRESS_FIELDS = (
 VECTORS = ('Position', 'Forward')
 NAME = 'Base name (Name)'
 FILENAME = 'Source filename'
+FOLDERNAME = 'Source foldername'
+MODIFIED = 'Source file last modified'
+PART_COUNT = 'Base part count'
 STATUS = 'Parsing status'
 ERROR = 'Error description'
 COMPLETENESS = 'Ownership completeness'
 HEADINGS = [
-    NAME, 'Base type (BaseType.PersistentBaseTypes)', FILENAME, STATUS, ERROR, COMPLETENESS,
+    NAME, 'Base type (BaseType.PersistentBaseTypes)', PART_COUNT, FILENAME, FOLDERNAME, MODIFIED,
+    ERROR, COMPLETENESS,
     *OWNER_COLUMNS.values(), *BASE_COLUMNS.values(), 'Raw owner (Owner)',
     'Raw galactic address (GalacticAddress)', 'Raw galaxy index (RealityIndex)',
     'Galaxy index (RealityIndex)', 'Galaxy name', 'Portal address (hex glyphs)',
     'Signal booster coordinates', *(f'{label} ({key})' for key, label, *_ in ADDRESS_FIELDS),
     *(f'{key} {axis}' for key in VECTORS for axis in 'XYZ'),
+    STATUS,
 ]
+
+
+@dataclass(frozen=True)
+class OwnershipReportResult:
+    output: Path
+    count: int
+    issues: int
+    folders: int
+    skipped: tuple[str, ...]
 
 
 def csv_text(value, force_text=False):
@@ -124,9 +142,16 @@ def invalid_constant(value):
 
 
 def report_row(path):
-    row = {FILENAME: csv_text(path.name), STATUS: 'Invalid', COMPLETENESS: 'Unknown'}
+    row = {FILENAME: csv_text(path.name), FOLDERNAME: csv_text(os.path.abspath(path.parent)),
+           STATUS: 'Invalid', COMPLETENESS: 'Unknown'}
+    issues = []
+    try:
+        row[MODIFIED] = datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S')
+    except (OSError, ValueError, OverflowError) as exc:
+        issues.append(f'Source file last modified unavailable: {exc}')
     try:
         record = decode_base(path.read_bytes(), parse_constant=invalid_constant)
+        row[PART_COUNT] = len(record['Objects'])
         name = record.get('Name')
         base_type = current_type(record)
         location, has_coordinates = decode_location(record)
@@ -141,7 +166,6 @@ def report_row(path):
             **{label: csv_text(raw_value(record, key), key != 'LastEditedByUsername')
                for key, label in BASE_COLUMNS.items()},
         }
-        issues = []
         if 'Name' in record and not isinstance(name, str):
             issues.append('Name must be text when present.')
         if not has_coordinates and ('GalacticAddress' in record or base_type in PLANETARY_TYPES):
@@ -163,19 +187,41 @@ def report_row(path):
                 value.encode('utf-8')
         row.update(metadata)
         row[STATUS] = 'Metadata issues' if issues else 'Parsed'
-        row[ERROR] = ' '.join(issues)
+        row[ERROR] = csv_text(' '.join(issues))
         row[COMPLETENESS] = ownership_status(record)
         sort_name = name.strip().casefold() if isinstance(name, str) else ''
     except (OSError, ValueError, RecursionError) as exc:
-        row[ERROR] = csv_text(str(exc))
+        row[ERROR] = csv_text(' '.join([*issues, str(exc)]))
         sort_name = ''
-    return (not sort_name, sort_name, path.name.casefold(), path.name), row
+    return (not sort_name, sort_name, path.name.casefold(), path.name,
+            str(path.parent).casefold(), str(path.parent)), row
 
 
-def generate_ownership_report(folder, now):
-    entries = sorted((report_row(path) for path in base_files_in(folder)), key=lambda entry: entry[0])
-    if not entries:
-        raise ReplicationError('No .nmsbase files were found in the selected folder.')
+def generate_ownership_report(folder, now, *, recursive=False, progress=None):
+    folder = Path(os.path.abspath(folder))
+    skipped = []
+
+    def notify(message, completed=0, total=0):
+        if progress is not None:
+            progress(message, completed, total)
+
+    paths = base_files_in(folder, recursive,
+                          on_error=lambda path, exc: skipped.append(f'{path}: {exc}'),
+                          on_folder=lambda path: notify(f'Scanning folder: {path}'))
+    if not paths:
+        message = 'No .nmsbase files were found in the selected folder'
+        message += ' or its accessible sub-folders.' if recursive else '.'
+        if skipped:
+            message += '\n\nSkipped inaccessible paths:\n' + '\n'.join(skipped)
+        raise ReplicationError(message)
+    entries = []
+    total = len(paths)
+    notify(f'Processing 0 of {total:,} files', 0, total)
+    for completed, path in enumerate(paths, 1):
+        entries.append(report_row(path))
+        notify(f'Processed {completed:,} of {total:,} files', completed, total)
+    entries.sort(key=lambda entry: entry[0])
+    notify('Writing CSV report...', total, total)
     buffer = StringIO(newline='')
     writer = csv.DictWriter(buffer, HEADINGS, quoting=csv.QUOTE_ALL)
     writer.writeheader()
@@ -191,4 +237,5 @@ def generate_ownership_report(folder, now):
             write_outputs({path: data})
         except OutputExistsError:
             continue
-        return path, len(entries), sum(row[STATUS] != 'Parsed' for _, row in entries)
+        return OwnershipReportResult(path, total, sum(row[STATUS] != 'Parsed' for _, row in entries),
+                                     len({source.parent for source in paths}), tuple(skipped))

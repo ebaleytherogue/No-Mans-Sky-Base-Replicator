@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from math import isfinite
 from pathlib import Path
-from stat import FILE_ATTRIBUTE_REPARSE_POINT
+from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
 from tempfile import NamedTemporaryFile
 
 from replicator import ReplicationError, serialize_json, write_outputs
@@ -166,17 +166,45 @@ def is_link(path):
     return path.is_symlink() or bool(getattr(info, 'st_file_attributes', 0) & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def base_files_in(folder, recursive=False):
+def base_files_in(folder, recursive=False, *, on_error=None, on_folder=None):
+    """Find regular exports, optionally reporting skipped entries during a read-only scan.
+
+    Callers that modify files retain the strict, fail-on-error default.
+    The selected root must always be accessible.
+    """
     if not folder.is_dir() or is_link(folder):
         raise ReplicationError('Choose an existing base exports folder without links.')
     files = []
-    for path in sorted(folder.iterdir()):
-        if is_link(path):
-            continue
-        if path.is_file() and path.suffix.casefold() == '.nmsbase':
-            files.append(path)
-        elif recursive and path.is_dir():
-            files.extend(base_files_in(path, recursive=True))
+
+    def skipped(path, exc):
+        if on_error is None:
+            raise exc
+        on_error(path, exc)
+
+    def visit(directory):
+        if on_folder is not None:
+            on_folder(directory)
+        try:
+            entries = sorted(directory.iterdir())
+        except OSError as exc:
+            if directory == folder:
+                raise
+            skipped(directory, exc)
+            return
+        for path in entries:
+            try:
+                if is_link(path):
+                    continue
+                # Use stat rather than is_file/is_dir, which can hide access failures.
+                mode = path.stat().st_mode
+                if S_ISREG(mode) and path.suffix.casefold() == '.nmsbase':
+                    files.append(path)
+                elif recursive and S_ISDIR(mode):
+                    visit(path)
+            except OSError as exc:
+                skipped(path, exc)
+
+    visit(folder)
     return files
 
 

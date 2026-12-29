@@ -142,33 +142,75 @@ def strip_folder(wizard):
     wizard.navigation(wizard.show_workflow, 'Choose folder', run)
 
 
-def ownership_report(wizard):
-    initial = wizard.preferences.folder(OWNERSHIP_REPORT_FOLDER)
+def ownership_report(wizard, initial_folder=None):
+    initial = initial_folder or wizard.preferences.folder(OWNERSHIP_REPORT_FOLDER)
     choice = filedialog.askdirectory(
         parent=wizard.root, title='Choose a folder of base exports to catalog', mustexist=True,
-        initialdir=initial if initial and Path(initial).is_dir() else None)
+        initialdir=str(initial) if initial and Path(initial).is_dir() else None)
     if not choice:
         return
     folder = Path(choice)
     wizard.preferences.remember(OWNERSHIP_REPORT_FOLDER, folder)
-    try:
-        output, count, issues = generate_ownership_report(folder, datetime.now())
-    except (OSError, ValueError) as exc:
-        messagebox.showerror('Could not create ownership report', str(exc), parent=wizard.root)
-        return
+    recursive = tk.BooleanVar(master=wizard.root, value=False)
 
-    def open_csv():
+    def show_options():
+        wizard.page('Base Ownership Report Generator', f'Selected source folder: {folder}')
+        ttk.Checkbutton(wizard.body, text='Include sub-folders', variable=recursive).pack(anchor='w')
+        ttk.Label(wizard.body, text='The CSV will be saved in the selected folder. '
+                  'Existing base files will not be modified.', wraplength=630).pack(anchor='w', pady=(8, 0))
+        ttk.Button(wizard.body, text='Change folder', command=lambda: ownership_report(wizard, folder)).pack(
+            anchor='w', pady=(14, 0))
+        wizard.navigation(wizard.show_workflow, 'Generate report', create_report, back_label='Cancel')
+
+    def create_report():
+        include_subfolders = recursive.get()
+        wizard.page('Generating Base Ownership Report', str(folder))
+        status = ttk.Label(wizard.body, text='Scanning selected folder...', wraplength=630)
+        status.pack(anchor='w', pady=(0, 8))
+        bar = ttk.Progressbar(wizard.body, mode='determinate', maximum=100)
+        bar.pack(fill='x')
+
+        def progress(message, completed, total):
+            status.configure(text=message)
+            bar.configure(maximum=max(1, total), value=completed)
+            wizard.root.update_idletasks()
+
         try:
-            os.startfile(str(output.resolve()))
-        except (OSError, AttributeError) as exc:
-            messagebox.showerror('Could not open CSV', str(exc), parent=wizard.root)
+            wizard.root.configure(cursor='watch')
+            wizard.root.update_idletasks()
+            result = generate_ownership_report(folder, datetime.now(), recursive=include_subfolders,
+                                               progress=progress)
+        except (OSError, ValueError, RecursionError) as exc:
+            messagebox.showerror('Could not create ownership report', str(exc), parent=wizard.root)
+            show_options()
+            return
+        finally:
+            wizard.root.configure(cursor='')
 
-    wizard.page('Base ownership report created', str(output))
-    ttk.Label(wizard.body, text=f'Files cataloged: {count}  |  Rows with issues: {issues}').pack(anchor='w')
-    ttk.Button(wizard.body, text='Open CSV', command=open_csv).pack(anchor='w', pady=(8, 0))
-    wizard.folder_buttons([folder])
-    wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: ownership_report(wizard),
-                      back_label='Return to Workflows')
+        def open_csv():
+            try:
+                os.startfile(str(result.output.resolve()))
+            except (OSError, AttributeError) as exc:
+                messagebox.showerror('Could not open CSV', str(exc), parent=wizard.root)
+
+        title = 'Base ownership report created with skipped paths' if result.skipped else 'Base ownership report created'
+        wizard.page(title, str(result.output))
+        ttk.Label(wizard.body, text=f'Files cataloged: {result.count:,}  |  '
+                  f'Folders containing exports: {result.folders:,}').pack(anchor='w')
+        ttk.Label(wizard.body, text=f'Successfully parsed: {result.count - result.issues:,}  |  '
+                  f'Rows with issues: {result.issues:,}').pack(anchor='w', pady=(4, 0))
+        ttk.Label(wizard.body, text=f'Include sub-folders: {"Yes" if include_subfolders else "No"}').pack(
+            anchor='w', pady=(4, 0))
+        ttk.Button(wizard.body, text='Open CSV', command=open_csv).pack(anchor='w', pady=(8, 0))
+        wizard.folder_buttons([result.output.parent])
+        wizard.navigation(wizard.show_workflow, 'Choose another folder', lambda: ownership_report(wizard),
+                          back_label='Return to Workflows')
+        if result.skipped:
+            ttk.Label(wizard.body, text=f'Incomplete scan: {len(result.skipped):,} inaccessible path(s) skipped.',
+                      font=('Segoe UI', 10, 'bold'), wraplength=630).pack(anchor='w', pady=(8, 2))
+            report(wizard.body, result.skipped, height=4)
+
+    show_options()
 
 
 def gamesave_base_report(wizard):
