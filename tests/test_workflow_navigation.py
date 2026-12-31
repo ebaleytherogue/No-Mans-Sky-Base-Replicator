@@ -22,6 +22,7 @@ LANDING_BUTTONS = (
     "Base Ownership Report Generator",
     "Gamesave Base Report Generator",
     "Duplicate Base Detection and Repair",
+    "Gamesave Tools",
 )
 
 
@@ -58,7 +59,7 @@ class WorkflowNavigationTests(unittest.TestCase):
     def heading(self):
         return self.wizard.body.winfo_children()[0].cget('text')
 
-    def test_landing_has_nine_equally_sized_workflow_buttons(self):
+    def test_landing_has_ten_equally_sized_workflow_buttons(self):
         self.assertEqual(self.heading(), 'Choose a Workflow')
         self.assertEqual(tuple(button.cget('text') for button in self.buttons()), LANDING_BUTTONS)
         self.assertFalse(list(self.widgets(self.wizard.body, ttk.Radiobutton)))
@@ -252,12 +253,84 @@ class WorkflowNavigationTests(unittest.TestCase):
             ('Strip Ownership from Base Exports', 'Strip base ownership', 'Back'),
             ('Duplicate Base Detection and Repair', 'Duplicate Base Detection and Repair',
              'Return to Workflows'),
+            ('Gamesave Tools', 'Gamesave Tools', 'Return to Workflows'),
         ):
             with self.subTest(workflow=label):
                 self.click(label)
                 self.assertEqual(self.heading(), heading)
                 self.click(back)
                 self.assertEqual(self.heading(), 'Choose a Workflow')
+
+    def test_native_tools_encoding_gate_and_cancel(self):
+        self.click('Gamesave Tools')
+        with patch('native_gamesave_ui.messagebox.askyesno', return_value=False) as gate:
+            self.click('Encode JSON to Native Gamesave (template required)')
+            self.assertIn('Only one base Objects array', gate.call_args.args[1])
+        with patch('native_gamesave_ui.choose_native', return_value=''):
+            self.click('Decode Gamesave to JSON')
+        self.assertEqual(self.heading(), 'Gamesave Tools')
+
+    def test_native_replication_wizard_creates_separate_pair(self):
+        import json, struct
+        import native_gamesave as native
+        data = {'Version':4748,'PlayerStateData':{'PersistentPlayerBases':[
+            {'Name':'From','GalacticAddress':'0xAAA','Objects':[{'ObjectID':'^PART'}]},
+            {'Name':'To','GalacticAddress':'0xBBB','Objects':[]}]}}
+        payload = json.dumps(data,separators=(',',':')).encode('latin-1') + b'\0'
+        source = self.directory/'save.hg'
+        compressed = native.pack_blocks(payload)
+        source.write_bytes(compressed)
+        words = [0]*108
+        words[0],words[1] = 0xEEEEEEBE,0x7D4
+        words[14] = words[21] = len(payload)
+        words[15],words[17] = len(compressed),4748-512
+        meta = native.metadata_path(source)
+        meta.write_bytes(native._crypt_metadata(struct.pack('<108I',*words),2,decrypt=False))
+        mapping = self.directory/'map.json'
+        keys = ['Version','PlayerStateData','PersistentPlayerBases','Name','GalacticAddress','Objects','ObjectID']
+        mapping.write_text(json.dumps({key:key for key in keys}),encoding='utf-8')
+        def immediate(wizard, title, operation, complete, back, **kwargs):
+            complete(operation())
+        self.click('Replicate a Base')
+        self.wizard.mode.set(0)
+        self.click('Next')
+        self.wizard.destination.set(str(source))
+        with patch('wizard.messagebox.askyesno',return_value=True), patch('wizard.choose_mapping',return_value=str(mapping)), patch('wizard.run_task',side_effect=immediate):
+            self.click('Load bases')
+        self.assertEqual(self.heading(),'3 of 4  |  Choose bases')
+        self.wizard.source_picker.current(0)
+        self.wizard.target_picker.current(1)
+        self.click('Review')
+        with patch('wizard.messagebox.askyesnocancel',return_value=True), patch('wizard.messagebox.askyesno',return_value=True), patch('wizard.filedialog.askdirectory',return_value=str(self.directory)), patch('wizard.simpledialog.askstring',return_value='native-output'), patch('wizard.run_task',side_effect=immediate):
+            self.click('Choose output and export')
+        self.assertEqual(self.heading(),'Export complete')
+        result = native.open_native(self.directory/'native-output'/'save.hg',require_metadata=True)
+        after = native.readable_data(result.payload,native.load_mapping(mapping))
+        self.assertEqual(after['PlayerStateData']['PersistentPlayerBases'][1]['Objects'],data['PlayerStateData']['PersistentPlayerBases'][0]['Objects'])
+        self.assertTrue((self.directory/'native-output'/'replicated-base.nmsbase').exists())
+        self.assertEqual(source.read_bytes(),compressed)
+
+    def test_native_explorer_no_map_cancel_and_preview_routing(self):
+        self.click('Browse and Preview Bases')
+        label = 'Native Steam gamesave (experimental, read-only)'
+        with patch('wizard.choose_native', return_value=str(self.directory/'save.hg')), \
+                patch('wizard.choose_mapping', return_value=''):
+            self.click(label)
+        self.assertEqual(self.heading(), 'Browse and Preview Bases')
+        base = dict(Name='Native Preview', GalacticAddress='0xABC', Objects=[])
+        data = {'PlayerStateData': {'PersistentPlayerBases': [base]}}
+        def immediate(wizard, title, operation, complete, back):
+            complete(operation())
+        with patch('wizard.choose_native', return_value=str(self.directory/'save.hg')), \
+                patch('wizard.choose_mapping', return_value=str(self.directory/'map.json')), \
+                patch('wizard.mapped_document', return_value=data), \
+                patch('wizard.run_task', side_effect=immediate), \
+                patch.object(self.wizard, 'open_previews') as preview:
+            self.click(label)
+        entry = preview.call_args.args[0][0]
+        self.assertEqual(entry.kind, 'native')
+        self.assertEqual(entry.record, base)
+        self.assertEqual(entry.actions, ())
 
     def test_canceling_direct_file_and_folder_pickers_keeps_landing(self):
         for label, picker in (

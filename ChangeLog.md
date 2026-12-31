@@ -6,6 +6,12 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 
 ### Added
 
+- **Guided native key mapping (v2.0.0 development):** Native workflows explain that the private field-mapping file is reusable across compatible `.hg` saves, suggest the matching sidecar or configured default, and validate the chosen map at each use. If incompatibility is detected, stop the workflow and guide the user to select or create a compatible replacement. Create a mapping from an exact matching readable JSON export without leaving the current workflow; optionally remember it in Preferences. JSON-only workflows need no mapping.
+
+- **Native Steam gamesave tools (v2.0.0 development):** Decode explicitly selected player-save copies to raw or mapped readable JSON, derive a private mapping from a matching export, inspect and validate modern paired metadata, and create byte-identical backups. Encode template-matched readable JSON to a new native pair when unchanged or only one construction array differs; reject unrelated edits or precision loss.
+
+- **Native construction replication (v2.0.0 development):** The existing replication wizard and CLI accept JSON, native Steam gamesaves and `.nmsbase` sources, including mixed-format copies. For native destinations choose a new verified native pair folder or readable JSON, plus the companion base export. Preserve the destination's identity, unrelated payload bytes and unknown metadata. Native preview, bulk export, reports, archive/shelve/restore and duplicate repair accept mapped native copies; direct native archive/restore/duplicate output remains gated, with readable JSON output available. No live writes. Dan successfully opened and loaded both no-change and edited native test pairs in NMSE and NMS. Existing JSON-only workflows remain available.
+
 - **Recursive Base Ownership Report (v1.6.2):** Choose whether to include sub-folders immediately after selecting the source folder. The consolidated CSV includes each export's full source folder, local file modification timestamp, and saved base-part count. Progress and an expanded completion summary show cataloged files, folders, parsing results and skipped inaccessible paths; source exports remain untouched.
 
 - **Remember viewer display (v1.6.1):** A new Remember checkbox beside Display retains Points or Shapes across bases and application restarts. Points remains the default when Remember is unchecked; bases without usable meshes fall back to Points without forgetting a saved Shapes preference.

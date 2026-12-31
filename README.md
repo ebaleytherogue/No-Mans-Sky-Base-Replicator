@@ -4,6 +4,16 @@ See walkthrough video at https://youtu.be/126goAJrKmM The video pre-dates the ad
 
 Copy construction between No Man’s Sky planetary bases, archive complete base records, or shelve construction behind a small placeholder and restore it later. Replication replaces the destination’s object list while preserving its location and base metadata. The app works on NMSE exports and writes new files.
 
+## Native Steam gamesave support (v2.0.0 development)
+
+**A key mapping file is a field-mapping dictionary for native `.hg` gamesaves.** It translates internal field names into readable names and, once created, can be reused across compatible saves until the game developers change the mapping. A new mapping may also be needed if another save contains fields not covered by the existing map.
+
+**The Replicator checks the mapping for compatibility at every use.** If the check detects incompatibility, the application stops the current workflow before processing the gamesave, notifies the user that a compatible replacement mapping is required, and explains how to proceed. Browse for another trusted mapping or choose **Create New Private Mapping** using an unedited readable JSON export of the exact same native save (for example, from NMSE). Once a compatible map is available, the workflow can continue; Cancel returns without processing the save. Coverage and collision checks cannot independently verify the meaning of every field.
+
+The guided dialog suggests a matching `save*.private-key-map.json` beside the native save or a default configured in **Preferences**. No map is needed for JSON-only workflows. See the [native gamesave guide](NATIVE-GAMESAVE.md#using-the-windows-mapping-dialog) for step-by-step instructions and limitations.
+
+Choose **Replicate a Base** with JSON, native Steam gamesave copies, or `.nmsbase` sources. Native destinations can create a new verified native pair folder or readable JSON, plus a companion base export. **Gamesave Tools** supports decode, private local key map derivation, template-matched construction-only JSON encoding, metadata checks and backups. Preview, bulk export, reports, archive/shelve/restore and duplicate repair also accept mapped native copies; archive/restore and duplicate repair produce readable JSON. No map is bundled or downloaded. Existing JSON-only workflows and companion Aligner hand-offs are preserved. Do not select live saves. See [Native gamesave guide](NATIVE-GAMESAVE.md) for version, mapping, verification and output limitations.
+
 ### After You Import Your Replicated Base
 If you wish to manipulate your base in 3D space, use my **[No-Mans-Sky-3D-Base-Aligner](https://github.com/ebaleytherogue/No-Mans-Sky-3D-Base-Aligner)**
 project.

@@ -1214,6 +1214,10 @@ def prepare_report_rows(input_path, status=lambda message: None):
     input_path = Path(input_path)
     status('Reading gamesave JSON.')
     data = load_json_with_backslash_fix(input_path)
+    return prepare_report_data(data, status)
+
+
+def prepare_report_data(data, status=lambda message: None):
     if not isinstance(data, dict):
         raise ValueError('The selected JSON file does not contain a gamesave object.')
 

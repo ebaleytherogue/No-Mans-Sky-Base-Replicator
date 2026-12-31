@@ -22,6 +22,7 @@ class DuplicateBaseUI:
         self.data = None
         self.findings = []
         self.keep_by_group = {}
+        self.native_input = None
 
     def open(self):
         self.wizard.page("Duplicate Base Detection and Repair",
@@ -31,7 +32,7 @@ class DuplicateBaseUI:
         self.path_var = tk.StringVar()
         ttk.Entry(row, textvariable=self.path_var).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Browse…", command=self.browse).pack(side="left", padx=(8, 0))
-        self.status = ttk.Label(self.wizard.body, text="Select a gamesave JSON file to begin.", wraplength=660)
+        self.status = ttk.Label(self.wizard.body, text="Select a JSON or native Steam gamesave copy. Repairs create readable JSON.", wraplength=660)
         self.status.pack(anchor="w", pady=(8, 8))
 
         columns = ("context", "classification", "risk", "members", "keeper", "repair")
@@ -71,7 +72,7 @@ class DuplicateBaseUI:
             messagebox.showinfo('Choose a finding', 'Highlight a finding to preview its records.', parent=self.root)
             return
         finding = self.findings[index]
-        entries = [PreviewEntry(member.record, self.source_path, 'gamesave',
+        entries = [PreviewEntry(member.record, self.source_path, 'native' if self.source_path.suffix.casefold() == '.hg' else 'gamesave',
                                 (member.context, 'PlayerStateData', 'PersistentPlayerBases', member.index))
                    for member in finding.members
                    if isinstance(member.record, dict) and isinstance(member.record.get('Objects'), list)]
@@ -79,8 +80,8 @@ class DuplicateBaseUI:
 
     def browse(self):
         initial = self.wizard.preferences.folder(GAMESAVES)
-        path = filedialog.askopenfilename(parent=self.root, title="Choose gamesave JSON",
-                                          filetypes=[("Gamesave JSON", "*.json")],
+        path = filedialog.askopenfilename(parent=self.root, title="Choose gamesave JSON or native Steam copy",
+                                          filetypes=[("Gamesave JSON", "*.json"), ("Native Steam copy", "save*.hg")],
                                           initialdir=initial or None)
         if path:
             self.path_var.set(path)
@@ -89,29 +90,41 @@ class DuplicateBaseUI:
     def analyze(self):
         try:
             path = Path(self.path_var.get().strip()).resolve()
-            if path.suffix.casefold() != ".json" or not path.is_file():
-                raise ReplicationError("Choose an existing gamesave .json file.")
-            raw = path.read_bytes()
-            data = load_json(path)
-            self.findings = analyze_gamesave(data)
-            self.source_path, self.source_hash, self.data = path, hashlib.sha256(raw).hexdigest(), data
-            self.keep_by_group = {}
-            self.wizard.preferences.remember(GAMESAVES, path.parent)
-            output_dir = Path(self.wizard.preferences.folder(DUPE_REPAIR_FOLDER) or path.parent)
-            csv_path, md_path = write_analysis_reports(self.findings, path, output_dir, self.source_hash)
-            for item in self.tree.get_children():
-                self.tree.delete(item)
-            for index, finding in enumerate(self.findings):
-                members = ", ".join(f"{m.index}: {m.record.get('Name') or '(unnamed)'}" for m in finding.members)
-                keeper = "—" if finding.recommended_keeper is None else str(finding.recommended_keeper)
-                self.tree.insert("", "end", iid=str(index), values=(finding.context, finding.classification,
-                                  finding.risk, members, keeper, "No"))
-            self.status.configure(text=(f"Found {len(self.findings)} finding group(s). Analysis reports saved: "
-                                        f"{csv_path.name} and {md_path.name}"))
-            if not self.findings:
-                self.status.configure(text=f"No duplicate candidates found. Analysis reports saved in {output_dir}.")
+            if not path.is_file() or path.suffix.casefold() not in ('.json', '.hg'):
+                raise ReplicationError('Choose an existing gamesave JSON or native Steam copy.')
+            self.native_input = None
+            if path.suffix.casefold() == '.hg':
+                from native_gamesave_ui import choose_mapping
+                from gamesave_input import load_native_input
+                mapping = choose_mapping(self.wizard, path)
+                if not mapping:
+                    return
+                self.root.configure(cursor='watch')
+                self.root.update_idletasks()
+                self.native_input = load_native_input(path, Path(mapping))
+                self.finish_analysis(path, self.native_input.document.data, self.native_input.data)
+            else:
+                self.finish_analysis(path, path.read_bytes(), load_json(path))
         except (OSError, ValueError, TypeError, ReplicationError) as exc:
-            messagebox.showerror("Could not analyze gamesave", str(exc), parent=self.root)
+            messagebox.showerror('Could not analyze gamesave', str(exc), parent=self.root)
+        finally:
+            self.root.configure(cursor='')
+
+    def finish_analysis(self, path, raw, data):
+        self.findings = analyze_gamesave(data)
+        self.source_path, self.source_hash, self.data = path, hashlib.sha256(raw).hexdigest(), data
+        self.keep_by_group = {}
+        self.wizard.preferences.remember(GAMESAVES, path.parent)
+        output_dir = Path(self.wizard.preferences.folder(DUPE_REPAIR_FOLDER) or path.parent)
+        csv_path, md_path = write_analysis_reports(self.findings, path, output_dir, self.source_hash)
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for index, finding in enumerate(self.findings):
+            members = ', '.join(f'{m.index}: {m.record.get("Name") or "(unnamed)"}' for m in finding.members)
+            keeper = '-' if finding.recommended_keeper is None else str(finding.recommended_keeper)
+            self.tree.insert('', 'end', iid=str(index), values=(finding.context, finding.classification,
+                              finding.risk, members, keeper, 'No'))
+        self.status.configure(text=f'Found {len(self.findings)} finding group(s). Analysis reports saved: {csv_path.name} and {md_path.name}')
 
     def _selected_index(self):
         selection = self.tree.selection()
@@ -222,6 +235,8 @@ class DuplicateBaseUI:
         if not messagebox.askyesno("Confirm repair", message, parent=self.root):
             return
         try:
+            if self.native_input is not None:
+                self.native_input.recheck()
             output, removed = repair_gamesave(self.data, self.source_path, self.source_hash, self.keep_by_group)
             output_dir = Path(self.wizard.preferences.folder(DUPE_REPAIR_FOLDER) or self.source_path.parent)
             save_path, archive_path = write_repair_outputs(output, removed, self.source_path, output_dir)

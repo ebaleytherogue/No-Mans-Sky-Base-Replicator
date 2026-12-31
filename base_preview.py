@@ -51,6 +51,8 @@ class PreviewEntry:
 
     @property
     def actions(self):
+        if self.kind == 'native':
+            return ()  # Experimental native preview cannot be handed to editing workflows.
         if self.kind == 'gamesave':
             return (REPLICATE, ARCHIVE) if self.archive_eligible else (REPLICATE,)
         if self.kind == 'stored':
@@ -61,6 +63,8 @@ class PreviewEntry:
 
     def recheck(self):
         """Re-read by path, never by name. Reject any changed record before handoff."""
+        if self.kind == 'native':
+            raise ReplicationError('Native preview handoffs are not enabled. Export mapped JSON first.')
         if self.kind == 'gamesave':
             data = load_json(self.source)
             try:
