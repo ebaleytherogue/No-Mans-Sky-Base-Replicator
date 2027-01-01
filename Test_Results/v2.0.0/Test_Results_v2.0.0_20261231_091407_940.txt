@@ -1,0 +1,188 @@
+No Man's Sky Base Replicator - automated source test report
+Target release version (supplied): 2.0.0
+Started: 2026-12-31 09:14:07 -05:00
+Computer: JARVIS
+Repository: G:\Code_Repositories\No-Mans-Sky-Base-Replicator
+PowerShell: 5.1.26100.10248
+Python scope: test*.py
+Scope: Full Python and both JavaScript renderer suites
+Git commit:
+1121a03d89f0747ea80dd1d1d05a121304cae23e
+Git branch and working tree (only branch line means clean):
+## develop...origin/develop
+ M ChangeLog.md
+ M NATIVE-GAMESAVE.md
+ M README.md
+ M "Release_Notes/NMS Base Replicator_Release_v2.0.0_Release_Notes.md"
+ M archive_ui.py
+ M base_preview.py
+ M gamesave_input.py
+ M preview_window.py
+ M tests/test_workflow_navigation.py
+ M wizard.py
+
+=== Python unittest ===
+Python executable: G:\Code_Repositories\No-Mans-Sky-Base-Replicator\.venv\Scripts\python.exe
+Python 3.14.2
+test_archive_batch_then_restore_complete_record (test_archive.ArchiveTests.test_archive_batch_then_restore_complete_record) ... ok
+test_cross_location_shelves_before_writing_and_keeps_archive (test_archive.ArchiveTests.test_cross_location_shelves_before_writing_and_keeps_archive) ... ok
+test_discovery_accepts_any_number_of_prefix_free_templates_and_skips_invalid_files (test_archive.ArchiveTests.test_discovery_accepts_any_number_of_prefix_free_templates_and_skips_invalid_files) ... ok
+test_existing_gamesave_base_can_supply_placeholder_construction (test_archive.ArchiveTests.test_existing_gamesave_base_can_supply_placeholder_construction) ... ok
+test_existing_gamesave_base_placeholder_requires_one_base_computer (test_archive.ArchiveTests.test_existing_gamesave_base_placeholder_requires_one_base_computer) ... ok
+test_exported_bases_collision_keeps_the_shelf_pair (test_archive.ArchiveTests.test_exported_bases_collision_keeps_the_shelf_pair) ... ok
+test_original_restore_moves_shelf_pair_only_after_export (test_archive.ArchiveTests.test_original_restore_moves_shelf_pair_only_after_export) ... ok
+test_restore_refuses_a_conflicting_base_at_the_original_location (test_archive.ArchiveTests.test_restore_refuses_a_conflicting_base_at_the_original_location) ... ok
+test_archive_type_change_is_copy_only_and_remains_visible_in_catalog (test_base_files.BaseFileTests.test_archive_type_change_is_copy_only_and_remains_visible_in_catalog) ... ok
+test_diagnoses_bad_data_without_guessing_location_or_objects (test_base_files.BaseFileTests.test_diagnoses_bad_data_without_guessing_location_or_objects) ... ok
+test_explicit_type_edit_preserves_other_type_fields (test_base_files.BaseFileTests.test_explicit_type_edit_preserves_other_type_fields) ... ok
+test_redacted_archive_cannot_insert_an_unowned_base (test_base_files.BaseFileTests.test_redacted_archive_cannot_insert_an_unowned_base) ... ok
+test_repair_copy_preserves_source_and_normalizes_legacy_type (test_base_files.BaseFileTests.test_repair_copy_preserves_source_and_normalizes_legacy_type) ... ok
+test_stripping_scope_and_failed_files (test_base_files.BaseFileTests.test_stripping_scope_and_failed_files) ... ok
+test_legacy_paths_browse_toggle_and_window_position (test_base_files.PreferencesTests.test_legacy_paths_browse_toggle_and_window_position) ... ok
+test_exact_record_path_and_stale_handoff (test_base_preview.PreviewTests.test_exact_record_path_and_stale_handoff) ... ok
+test_folder_and_placeholder_compatibility (test_base_preview.PreviewTests.test_folder_and_placeholder_compatibility) ... ok
+test_geometry_payload_is_read_only_minimal_and_handles_missing_positions (test_base_preview.PreviewTests.test_geometry_payload_is_read_only_minimal_and_handles_missing_positions) ... ok
+test_models_optional_partial_coverage_and_invalid_path (test_base_preview.PreviewTests.test_models_optional_partial_coverage_and_invalid_path) ... ok
+test_recognized_non_address_export_only_inspect (test_base_preview.PreviewTests.test_recognized_non_address_export_only_inspect) ... ok
+test_safe_embedded_data_and_no_editor_actions (test_base_preview.PreviewTests.test_safe_embedded_data_and_no_editor_actions) ... ok
+test_all_records_in_order_and_legacy_archive_bytes (test_bulk_export.BulkExportTests.test_all_records_in_order_and_legacy_archive_bytes) ... ok
+test_collision_safe_names_and_windows_sanitization (test_bulk_export.BulkExportTests.test_collision_safe_names_and_windows_sanitization) ... ok
+test_empty_categories_leave_no_directories (test_bulk_export.BulkExportTests.test_empty_categories_leave_no_directories) ... ok
+test_manifest_records_success_skip_failure_and_escaped_metadata (test_bulk_export.BulkExportTests.test_manifest_records_success_skip_failure_and_escaped_metadata) ... ok
+test_missing_and_conflicting_identity_is_unknown (test_bulk_export.BulkExportTests.test_missing_and_conflicting_identity_is_unknown) ... ok
+test_nmsbase_selection_sets_shared_destination_start (test_bulk_export.BulkExportTests.test_nmsbase_selection_sets_shared_destination_start) ... ok
+test_other_and_unknown_routing_is_independent_of_order (test_bulk_export.BulkExportTests.test_other_and_unknown_routing_is_independent_of_order) ... ok
+test_ownership_policies_preserve_routing_and_redact_manifest (test_bulk_export.BulkExportTests.test_ownership_policies_preserve_routing_and_redact_manifest) ... ok
+test_wizard_cancel_parent_and_folder_name (test_bulk_export.BulkExportTests.test_wizard_cancel_parent_and_folder_name) ... ok
+test_wizard_exports_loaded_save_even_with_filtered_selection (test_bulk_export.BulkExportTests.test_wizard_exports_loaded_save_even_with_filtered_selection) ... ok
+test_archived_shelved_and_placeholder_catalogs_preserve_records (test_companion_handoff.CompanionTests.test_archived_shelved_and_placeholder_catalogs_preserve_records) ... ok
+test_cleanup_does_not_follow_directory_link (test_companion_handoff.CompanionTests.test_cleanup_does_not_follow_directory_link) ... skipped 'Directory symlinks unavailable'
+test_cleanup_only_owned_stale_exact_layout (test_companion_handoff.CompanionTests.test_cleanup_only_owned_stale_exact_layout) ... ok
+test_exact_snapshot_unique_cli_and_original_unchanged (test_companion_handoff.CompanionTests.test_exact_snapshot_unique_cli_and_original_unchanged) ... ok
+test_failed_launch_and_legacy_rejection (test_companion_handoff.CompanionTests.test_failed_launch_and_legacy_rejection) ... ok
+test_gamesave_and_placeholder_recheck (test_companion_handoff.CompanionTests.test_gamesave_and_placeholder_recheck) ... ok
+test_incoming_valid_invalid_missing_and_non_address (test_companion_handoff.CompanionTests.test_incoming_valid_invalid_missing_and_non_address) ... ok
+test_marker_validation_and_preferences (test_companion_handoff.CompanionTests.test_marker_validation_and_preferences) ... ok
+test_cross_context_candidates_are_not_merged_and_expedition_is_read_only (test_duplicate_base_repair.DuplicateBaseRepairTests.test_cross_context_candidates_are_not_merged_and_expedition_is_read_only) ... ok
+test_integer_and_hex_galactic_addresses_share_a_location_group (test_duplicate_base_repair.DuplicateBaseRepairTests.test_integer_and_hex_galactic_addresses_share_a_location_group) ... ok
+test_names_alone_are_informational (test_duplicate_base_repair.DuplicateBaseRepairTests.test_names_alone_are_informational) ... ok
+test_owner_conflict_is_not_repairable (test_duplicate_base_repair.DuplicateBaseRepairTests.test_owner_conflict_is_not_repairable) ... ok
+test_repair_refuses_source_changed_after_analysis (test_duplicate_base_repair.DuplicateBaseRepairTests.test_repair_refuses_source_changed_after_analysis) ... ok
+test_repair_removes_only_approved_indexes_and_preserves_endpoints (test_duplicate_base_repair.DuplicateBaseRepairTests.test_repair_removes_only_approved_indexes_and_preserves_endpoints) ... ok
+test_reports_and_repair_files_are_valid_new_outputs (test_duplicate_base_repair.DuplicateBaseRepairTests.test_reports_and_repair_files_are_valid_new_outputs) ... ok
+test_revision_group_includes_exact_pair_and_recommends_latest_complete (test_duplicate_base_repair.DuplicateBaseRepairTests.test_revision_group_includes_exact_pair_and_recommends_latest_complete) ... ok
+test_cli_native_and_mixed_replication (test_native_base_edit.NativeBaseEditTests.test_cli_native_and_mixed_replication) ... ok
+test_cross_save_remaps_only_keys_and_preserves_precision (test_native_base_edit.NativeBaseEditTests.test_cross_save_remaps_only_keys_and_preserves_precision) ... ok
+test_missing_destination_construction_key_fails_closed (test_native_base_edit.NativeBaseEditTests.test_missing_destination_construction_key_fails_closed) ... ok
+test_mixed_json_and_base_sources_preserve_tokens (test_native_base_edit.NativeBaseEditTests.test_mixed_json_and_base_sources_preserve_tokens) ... ok
+test_new_pair_sizes_slot_unknown_metadata_and_source_unchanged (test_native_base_edit.NativeBaseEditTests.test_new_pair_sizes_slot_unknown_metadata_and_source_unchanged) ... ok
+test_partial_pair_write_failure_rolls_back_only_new_files (test_native_base_edit.NativeBaseEditTests.test_partial_pair_write_failure_rolls_back_only_new_files) ... ok
+test_reject_same_path_missing_path_mismatched_version_and_reverse_collision (test_native_base_edit.NativeBaseEditTests.test_reject_same_path_missing_path_mismatched_version_and_reverse_collision) ... ok
+test_same_save_exact_splice_and_unchanged_other_values (test_native_base_edit.NativeBaseEditTests.test_same_save_exact_splice_and_unchanged_other_values) ... ok
+test_stale_source_and_rollback (test_native_base_edit.NativeBaseEditTests.test_stale_source_and_rollback) ... ok
+test_template_encoding_exact_and_single_edit_only (test_native_base_edit.NativeBaseEditTests.test_template_encoding_exact_and_single_edit_only) ... ok
+test_encoder_roundtrip_literals_matches_and_multiblock (test_native_gamesave.CodecTests.test_encoder_roundtrip_literals_matches_and_multiblock) ... ok
+test_known_raw_lz4_overlap_vector (test_native_gamesave.CodecTests.test_known_raw_lz4_overlap_vector) ... ok
+test_malformed_frames (test_native_gamesave.CodecTests.test_malformed_frames) ... ok
+test_malformed_lz4 (test_native_gamesave.CodecTests.test_malformed_lz4) ... ok
+test_mapping_preserves_values_and_number_spellings (test_native_gamesave.CodecTests.test_mapping_preserves_values_and_number_spellings) ... ok
+test_metadata_synthetic_independent_vector (test_native_gamesave.CodecTests.test_metadata_synthetic_independent_vector) ... ok
+test_multiblock_and_latin1 (test_native_gamesave.CodecTests.test_multiblock_and_latin1) ... ok
+test_slot_names (test_native_gamesave.CodecTests.test_slot_names) ... ok
+test_unknown_duplicate_and_collision_fail_closed (test_native_gamesave.CodecTests.test_unknown_duplicate_and_collision_fail_closed) ... ok
+test_cli_native_paths_and_encoding_gate (test_native_gamesave.PairTests.test_cli_native_paths_and_encoding_gate) ... ok
+test_derive_private_candidate_from_matching_reference (test_native_gamesave.PairTests.test_derive_private_candidate_from_matching_reference) ... ok
+test_metadata_validation_and_backup (test_native_gamesave.PairTests.test_metadata_validation_and_backup) ... ok
+test_raw_and_mapped_exports_are_new_and_unchanged_inputs (test_native_gamesave.PairTests.test_raw_and_mapped_exports_are_new_and_unchanged_inputs) ... ok
+test_reencoded_no_change_candidate (test_native_gamesave.PairTests.test_reencoded_no_change_candidate) ... ok
+test_report_matches_readable_export_and_native_preview_is_immutable (test_native_gamesave.PairTests.test_report_matches_readable_export_and_native_preview_is_immutable) ... ok
+test_stale_backup_and_rollback (test_native_gamesave.PairTests.test_stale_backup_and_rollback) ... ok
+test_wrong_slot_size_or_format_and_missing_pair (test_native_gamesave.PairTests.test_wrong_slot_size_or_format_and_missing_pair) ... ok
+test_cancel_creation_keeps_workflow_and_files_unchanged (test_native_mapping_ui.MappingDialogTests.test_cancel_creation_keeps_workflow_and_files_unchanged) ... ok
+test_create_mapping_and_resume_with_new_path (test_native_mapping_ui.MappingDialogTests.test_create_mapping_and_resume_with_new_path) ... ok
+test_default_from_preferences_and_clear (test_native_mapping_ui.MappingDialogTests.test_default_from_preferences_and_clear) ... ok
+test_incompatible_map_stays_in_dialog_and_allows_other_map (test_native_mapping_ui.MappingDialogTests.test_incompatible_map_stays_in_dialog_and_allows_other_map) ... ok
+test_suggested_map_and_persistent_default (test_native_mapping_ui.MappingDialogTests.test_suggested_map_and_persistent_default) ... ok
+test_detect_and_validate_candidates (test_native_mapping_ui.MappingTests.test_detect_and_validate_candidates) ... ok
+test_bundled_nmse_exports_decode_integer_and_hex_addresses (test_ownership_report.OwnershipReportTests.test_bundled_nmse_exports_decode_integer_and_hex_addresses) ... ok
+test_checked_scope_and_cancel_do_not_generate_early (test_ownership_report.OwnershipReportTests.test_checked_scope_and_cancel_do_not_generate_early) ... ok
+test_empty_folder_creates_no_csv (test_ownership_report.OwnershipReportTests.test_empty_folder_creates_no_csv) ... ok
+test_identifiers_formulas_and_additional_owner_fields (test_ownership_report.OwnershipReportTests.test_identifiers_formulas_and_additional_owner_fields) ... ok
+test_no_accessible_exports_reports_skipped_paths (test_ownership_report.OwnershipReportTests.test_no_accessible_exports_reports_skipped_paths) ... ok
+test_nonrecursive_name_sort_and_source_preservation (test_ownership_report.OwnershipReportTests.test_nonrecursive_name_sort_and_source_preservation) ... ok
+test_recursive_columns_counts_dates_and_duplicate_filenames (test_ownership_report.OwnershipReportTests.test_recursive_columns_counts_dates_and_duplicate_filenames) ... ok
+test_recursive_scan_skips_inaccessible_paths_and_links (test_ownership_report.OwnershipReportTests.test_recursive_scan_skips_inaccessible_paths_and_links) ... ok
+test_structured_address_and_malformed_metadata (test_ownership_report.OwnershipReportTests.test_structured_address_and_malformed_metadata) ... ok
+test_workflow_remembers_folder_and_offers_both_open_actions (test_ownership_report.OwnershipReportTests.test_workflow_remembers_folder_and_offers_both_open_actions) ... ok
+test_monitor_and_invalid_position_fallbacks (test_preferences_window.LocationTests.test_monitor_and_invalid_position_fallbacks) ... ok
+test_save_cancel_x_and_reload (test_preferences_window.PreferencesWindowTests.test_save_cancel_x_and_reload) ... ok
+test_companion_pipe_separate_from_explorer_workflows (test_preview_session.PreviewSessionTests.test_companion_pipe_separate_from_explorer_workflows) ... ok
+test_display_ipc_accepts_only_valid_preferences (test_preview_session.PreviewSessionTests.test_display_ipc_accepts_only_valid_preferences) ... ok
+test_display_preference_persists_and_syncs_windows (test_preview_session.PreviewSessionTests.test_display_preference_persists_and_syncs_windows) ... ok
+test_only_selected_geometry_and_allowed_handoff_cross_local_pipe (test_preview_session.PreviewSessionTests.test_only_selected_geometry_and_allowed_handoff_cross_local_pipe) ... ok
+test_return_to_viewer_grants_foreground_before_sending_raise (test_preview_session.PreviewSessionTests.test_return_to_viewer_grants_foreground_before_sending_raise) ... ok
+test_viewer_console_bridge_sends_display_state (test_preview_session.PreviewSessionTests.test_viewer_console_bridge_sends_display_state) ... ok
+test_viewer_grants_parent_foreground_before_sending_handoff (test_preview_session.PreviewSessionTests.test_viewer_grants_parent_foreground_before_sending_handoff) ... ok
+test_windows_native_focus_uses_specific_process_and_top_level_handle (test_preview_session.PreviewSessionTests.test_windows_native_focus_uses_specific_process_and_top_level_handle) ... ok
+Replicated 'Original' -> 'Landing Site'
+Source objects: 2; destination objects replaced: 0
+Verified: destination metadata and all other destination save data unchanged (JSON values).
+Created: C:\Users\Jenks\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{97999784-45ea-4a37-9cfd-8185145690ba}\Temp\tmpd2vt8_c_\replicated.json
+Created: C:\Users\Jenks\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{97999784-45ea-4a37-9cfd-8185145690ba}\Temp\tmpd2vt8_c_\replicated.nmsbase
+CAUTION: .nmsbase NMSE import compatibility has not yet been tested against actual NMSE.
+Before importing: exit NMS and Steam; back up your saves. Use NMSE Import, NOT Import as New.
+test_cross_save_and_cli_outputs (test_replicator.ReplicatorTests.test_cross_save_and_cli_outputs) ... ERROR: Refusing to overwrite existing file: C:\Users\Jenks\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{97999784-45ea-4a37-9cfd-8185145690ba}\Temp\tmpd2vt8_c_\replicated.json
+ok
+test_discovery_avoids_unrelated_objects (test_replicator.ReplicatorTests.test_discovery_avoids_unrelated_objects) ... ok
+test_duplicate_base_name_must_be_disambiguated (test_replicator.ReplicatorTests.test_duplicate_base_name_must_be_disambiguated) ... ok
+test_export_name_can_be_reused_after_both_paths_are_clear (test_replicator.ReplicatorTests.test_export_name_can_be_reused_after_both_paths_are_clear) ... ok
+test_nmsbase_input (test_replicator.ReplicatorTests.test_nmsbase_input) ... ok
+test_reject_malformed_nmsbase (test_replicator.ReplicatorTests.test_reject_malformed_nmsbase) ... ok
+test_same_save_replication_changes_only_target_objects (test_replicator.ReplicatorTests.test_same_save_replication_changes_only_target_objects) ... ok
+test_two_gamesave_workflow_label_has_no_reference_object_note (test_replicator.ReplicatorTests.test_two_gamesave_workflow_label_has_no_reference_object_note) ... ok
+test_wizard_strips_only_companion_export_and_preserves_destination_metadata (test_replicator.ReplicatorTests.test_wizard_strips_only_companion_export_and_preserves_destination_metadata) ... ok
+test_cancel_explorer_handoff_does_not_change_workflow_or_source (test_workflow_navigation.WorkflowNavigationTests.test_cancel_explorer_handoff_does_not_change_workflow_or_source) ... ok
+test_canceling_direct_file_and_folder_pickers_keeps_landing (test_workflow_navigation.WorkflowNavigationTests.test_canceling_direct_file_and_folder_pickers_keeps_landing) ... ok
+test_companion_cancel_and_failure_leave_active_workflow (test_workflow_navigation.WorkflowNavigationTests.test_companion_cancel_and_failure_leave_active_workflow) ... ok
+test_companion_incoming_requires_explicit_destination (test_workflow_navigation.WorkflowNavigationTests.test_companion_incoming_requires_explicit_destination) ... ok
+test_failed_gamesave_report_preview_returns_to_landing (test_workflow_navigation.WorkflowNavigationTests.test_failed_gamesave_report_preview_returns_to_landing) ... ok
+test_invalid_incoming_returns_to_landing (test_workflow_navigation.WorkflowNavigationTests.test_invalid_incoming_returns_to_landing) ... ok
+test_landing_has_ten_equally_sized_workflow_buttons (test_workflow_navigation.WorkflowNavigationTests.test_landing_has_ten_equally_sized_workflow_buttons) ... ok
+test_mixed_explorer_replication_and_native_archive (test_workflow_navigation.WorkflowNavigationTests.test_mixed_explorer_replication_and_native_archive) ... ok
+test_native_explorer_no_map_cancel_and_preview_routing (test_workflow_navigation.WorkflowNavigationTests.test_native_explorer_no_map_cancel_and_preview_routing) ... ok
+test_native_explorer_same_save_handoff_exports_verified_pair (test_workflow_navigation.WorkflowNavigationTests.test_native_explorer_same_save_handoff_exports_verified_pair) ... ok
+test_native_handoff_rejects_changed_mapping_and_missing_metadata (test_workflow_navigation.WorkflowNavigationTests.test_native_handoff_rejects_changed_mapping_and_missing_metadata) ... ok
+test_native_replication_wizard_creates_separate_pair (test_workflow_navigation.WorkflowNavigationTests.test_native_replication_wizard_creates_separate_pair) ... ok
+test_native_snapshot_to_aligner_and_stale_source_refusal (test_workflow_navigation.WorkflowNavigationTests.test_native_snapshot_to_aligner_and_stale_source_refusal) ... ok
+test_native_tools_encoding_gate_and_cancel (test_workflow_navigation.WorkflowNavigationTests.test_native_tools_encoding_gate_and_cancel) ... ok
+test_other_workflow_pages_return_to_landing (test_workflow_navigation.WorkflowNavigationTests.test_other_workflow_pages_return_to_landing) ... ok
+test_preview_handoff_preselects_exact_duplicate_name_source (test_workflow_navigation.WorkflowNavigationTests.test_preview_handoff_preselects_exact_duplicate_name_source) ... ok
+test_queued_handoff_activates_main_before_dialog_and_returns_only_on_cancel (test_workflow_navigation.WorkflowNavigationTests.test_queued_handoff_activates_main_before_dialog_and_returns_only_on_cancel) ... ok
+test_replication_completes_and_returns_to_landing (test_workflow_navigation.WorkflowNavigationTests.test_replication_completes_and_returns_to_landing) ... ok
+test_replication_method_and_input_file_navigation (test_workflow_navigation.WorkflowNavigationTests.test_replication_method_and_input_file_navigation) ... ok
+test_review_preview_retains_exact_gamesave_path (test_workflow_navigation.WorkflowNavigationTests.test_review_preview_retains_exact_gamesave_path) ... ok
+
+----------------------------------------------------------------------
+Ran 129 tests in 28.734s
+
+OK (skipped=1)
+Python: Total: 129; Passed: 128; Skipped: 1; Failures: 0; Errors: 0; Expected failures: 0; Unexpected successes: 0
+Optional directory-symlink coverage unavailable.
+
+=== JavaScript renderer tests ===
+Node executable: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1221-1159-0_26.1221.1159.0_x64__3k8sg7r9htsxt\dependencies\node\bin\node.exe
+v24.24.0
+--- tests/test_preview_renderer.cjs ---
+Renderer JS: points, shapes, filters, focus, ground, cameras, immutable input passed.
+Renderer selection: GPU, software detection, explicit WebGL, failure fallback passed.
+Benchmark: result, camera restoration and cancellation passed.
+PASSED: tests/test_preview_renderer.cjs
+--- tests/test_preview_gpu.cjs ---
+WebGL renderer: instancing, >65k triangles, culling, scale and cache passed.
+PASSED: tests/test_preview_gpu.cjs
+
+=== Validation summary ===
+Result: PASSED (review any optional skips above).
+Source tests only: packaged EXE, actual GPU rendering and in-game acceptance are separate checks.
+Finished: 2026-12-31 09:14:38 -05:00
+Total elapsed: 30.37 seconds
