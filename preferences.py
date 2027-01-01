@@ -15,12 +15,13 @@ from companion_handoff import ALIGNER, companion_status
 
 
 GAMESAVES = 'Gamesave files location'
+NATIVE_GAMESAVES = 'Native NMS Gamesaves'
 NATIVE_MAPPING = 'Default native gamesave key mapping file'
 GAMESAVE_REPORTS = 'Gamesave Base Report output folder'
 OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
 DUPE_REPAIR_FOLDER = 'Duplicate Base Repair output folder'
 FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
-           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS, ALIGNER)
+           NATIVE_GAMESAVES, GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS, ALIGNER)
 PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER, NATIVE_MAPPING)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
@@ -99,6 +100,7 @@ class Preferences:
             'Shelved_Bases': str(Path.home() / 'Documents' / 'Shelved_Bases'),
             'Placeholder_Bases': str(app.resolve().parent / 'Placeholder_Bases'),
             GAMESAVES: '',
+            NATIVE_GAMESAVES: '',
             NATIVE_MAPPING: '',
             GAMESAVE_REPORTS: '',
             DUPE_REPAIR_FOLDER: '',
@@ -171,6 +173,14 @@ class Preferences:
         normalized = normalize_folder_path(path)
         if self.values[REMEMBER_FOLDERS] and self.values[key] != normalized:
             self.update({key: normalized})
+
+    def remember_gamesave(self, path):
+        """Keep native input and readable JSON browse history independent."""
+        path = Path(path)
+        if path.suffix.casefold() == '.hg':
+            self.remember(NATIVE_GAMESAVES, path.parent)
+        elif path.suffix.casefold() == '.json':
+            self.remember(GAMESAVES, path.parent)
 
     def restore_position(self):
         position = self.values.get('window_position', '')

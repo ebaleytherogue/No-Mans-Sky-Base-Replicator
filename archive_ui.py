@@ -88,11 +88,11 @@ class ArchiveUI:
         else:
             self.select_bases()
 
-    def start_loaded(self, path, save, bases, selected=None, restore=None, placeholder=None):
+    def start_loaded(self, path, save, bases, selected=None, restore=None, placeholder=None, native_input=None):
         """Use the already-revalidated explorer selection, without a second file picker."""
         self.wizard.destination.set(str(path))
         self.wizard.remember_loaded_path(self.wizard.destination, path)
-        self.native_input = None
+        self.native_input = native_input
         self.source, self.save, self.bases = path, save, bases
         self.selected = set(selected or ())
         self.handoff_placeholder = placeholder
@@ -127,7 +127,8 @@ class ArchiveUI:
         return fnmatchcase(value.casefold(), pattern.strip().casefold() or '*')
 
     def select_bases(self):
-        self.wizard.page('Choose bases to archive or shelve', 'Check bases individually or select the filtered matches.')
+        self.wizard.page('Choose bases to archive or shelve', 'Check bases individually or select the filtered matches.' +
+                         (' Native input is read-only; modified saves are exported as new readable JSON.' if self.native_input else ''))
         pattern = tk.StringVar()
         self.filter_row(pattern)
         tree = self.table([('Select', 60), ('Base', 230), ('Objects', 65), ('Address', 130)])

@@ -4,11 +4,11 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from duplicate_base_repair import (analyze_gamesave, repair_gamesave,
                                    write_analysis_reports, write_repair_outputs)
-from preferences import DUPE_REPAIR_FOLDER, GAMESAVES
+from preferences import DUPE_REPAIR_FOLDER
 from replicator import ReplicationError, load_json
 from base_preview import PreviewEntry
 
@@ -31,7 +31,8 @@ class DuplicateBaseUI:
         row.pack(fill="x")
         self.path_var = tk.StringVar()
         ttk.Entry(row, textvariable=self.path_var).pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="Browse…", command=self.browse).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Browse JSON…", command=self.browse).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Browse Native…", command=lambda: self.browse(native=True)).pack(side="left", padx=(8, 0))
         self.status = ttk.Label(self.wizard.body, text="Select a JSON or native Steam gamesave copy. Repairs create readable JSON.", wraplength=660)
         self.status.pack(anchor="w", pady=(8, 8))
 
@@ -78,11 +79,9 @@ class DuplicateBaseUI:
                    if isinstance(member.record, dict) and isinstance(member.record.get('Objects'), list)]
         self.wizard.open_previews(entries, title='Duplicate Base Records')
 
-    def browse(self):
-        initial = self.wizard.preferences.folder(GAMESAVES)
-        path = filedialog.askopenfilename(parent=self.root, title="Choose gamesave JSON or native Steam copy",
-                                          filetypes=[("Gamesave JSON", "*.json"), ("Native Steam copy", "save*.hg")],
-                                          initialdir=initial or None)
+    def browse(self, *, native=False):
+        from native_gamesave_ui import choose_gamesave_file
+        path = choose_gamesave_file(self.wizard, 'Choose gamesave for duplicate base analysis', native=native)
         if path:
             self.path_var.set(path)
             self.source_path = Path(path).resolve()
@@ -114,7 +113,7 @@ class DuplicateBaseUI:
         self.findings = analyze_gamesave(data)
         self.source_path, self.source_hash, self.data = path, hashlib.sha256(raw).hexdigest(), data
         self.keep_by_group = {}
-        self.wizard.preferences.remember(GAMESAVES, path.parent)
+        self.wizard.preferences.remember_gamesave(path)
         output_dir = Path(self.wizard.preferences.folder(DUPE_REPAIR_FOLDER) or path.parent)
         csv_path, md_path = write_analysis_reports(self.findings, path, output_dir, self.source_hash)
         for item in self.tree.get_children():

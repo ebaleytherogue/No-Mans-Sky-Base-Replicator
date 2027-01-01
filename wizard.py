@@ -2,7 +2,6 @@
 from pathlib import Path
 from datetime import datetime
 from copy import deepcopy
-import json
 import os
 import sys
 import tkinter as tk
@@ -12,15 +11,15 @@ from archive_ui import ArchiveUI
 from archive import archive_candidates
 from base_file_ui import gamesave_base_report, inspect_file, ownership_report, strip_folder
 from base_preview import (MODELS, PreviewEntry, REPLICATE, INSPECT, ARCHIVE, RESTORE, PLACEHOLDER,
-                          file_entry, folder_entries, gamesave_entries, library_entries)
+                          file_entry, folder_entries, gamesave_entries, library_entries, native_entries)
 from base_files import OwnershipOptions, replace_ownership
 from companion_handoff import ALIGNER, companion_status, clean_stale_snapshots, incoming_entry, launch_aligner
 from duplicate_base_ui import DuplicateBaseUI
 from bulk_export import (ALL, OTHER, current_player_profile, default_folder, export_bases,
                          export_record, owner_fields, classify, save_player, validate_folder_name)
-from preferences import GAMESAVES, REMEMBER_FOLDERS, Preferences
-from native_gamesave_ui import show_tools, choose_mapping, choose_native, mapped_document, run_task
-from gamesave_input import GAMESAVE_TYPES, load_native_input, native_candidate, check_replication_source
+from preferences import GAMESAVES, NATIVE_GAMESAVES, REMEMBER_FOLDERS, Preferences
+from native_gamesave_ui import show_tools, choose_mapping, choose_native, choose_gamesave_file, run_task
+from gamesave_input import load_native_input, native_candidate, check_replication_source, read_replication_inputs
 from native_base_edit import write_candidate_pair
 from native_gamesave import export_text, slot_label, _check_unchanged
 from replicator import (OutputExistsError, ReplicationError, find_bases, get_at, load_json,
@@ -111,7 +110,7 @@ class Wizard:
                 self.preview_windows = PreviewWindows(self.root, self.preferences)
             self.preview_windows.open(entries, self.preferences.folder(MODELS),
                                       self.queue_handoff if explorer else None, title,
-                                      companion=self.queue_companion if all(e.kind != 'native' for e in entries) and companion_status(
+                                      companion=self.queue_companion if all(e.kind != 'native' or e.native_input is not None for e in entries) and companion_status(
                                           self.preferences.folder(ALIGNER))[0] else None)
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
             messagebox.showerror('3D viewer unavailable', f'{exc}\n\nInstall the viewer dependencies or use the current portable build.',
@@ -122,7 +121,25 @@ class Wizard:
             messagebox.showinfo('Choose a base', 'Highlight a base first.', parent=self.root)
             return
         kind = 'native' if path and source and Path(source).suffix.casefold() == '.hg' else 'gamesave' if path else 'stored' if stored is not None else 'file'
-        self.open_previews([PreviewEntry(record, Path(source or 'Selected base'), kind, path, stored)], title=title)
+        native_input = None
+        if kind == 'native':
+            # Prefer the context owning the actual record, rather than an older
+            # workflow that happened to load a base with equal readable fields.
+            for loaded in (self.native_source, self.native_destination, self.archive.native_input,
+                           self.duplicate_base_ui.native_input):
+                if loaded is not None and loaded.document.source == Path(source).resolve():
+                    try:
+                        current = get_at(loaded.data, path)
+                        if current is record:
+                            native_input = loaded
+                            break
+                        if current == record and native_input is None:
+                            native_input = loaded
+                    except (KeyError, IndexError, TypeError):
+                        continue
+        self.open_previews([PreviewEntry(record, Path(source or 'Selected base'), kind, path, stored,
+                                         archive_eligible=bool(native_input and any(b.path == path for b in archive_candidates(native_input.data))),
+                                         native_input=native_input)], title=title)
 
     def preview_picker(self, picker, bases, save, path, title='3D Base Viewer'):
         index = picker.current()
@@ -149,7 +166,7 @@ class Wizard:
                 if not path:
                     return
                 entries = gamesave_entries(path)
-                self.preferences.remember(GAMESAVES, Path(path).parent)
+                self.preferences.remember_gamesave(path)
             elif kind == 'native':
                 path = choose_native(self)
                 if not path:
@@ -158,12 +175,10 @@ class Wizard:
                 if not mapping:
                     return
                 from native_gamesave import slot_label
-                self.preferences.remember(GAMESAVES, Path(path).parent)
+                self.preferences.remember_gamesave(path)
 
                 def load_entries():
-                    save = mapped_document(path, mapping)
-                    entries = [PreviewEntry(get_at(save, b.path), Path(path), 'native', b.path)
-                               for b in find_bases(save)]
+                    entries = native_entries(load_native_input(Path(path), Path(mapping)))
                     if not entries:
                         raise ValueError('No recognized bases found in the mapped native save.')
                     return entries
@@ -279,38 +294,66 @@ class Wizard:
                                         parent=self.root):
                 return
         try:
-            source_data = entry.recheck()
             if action == INSPECT:
+                entry.recheck()
                 inspect_file(self, entry.source)
                 return True
             if action == ARCHIVE:
+                native = entry.recheck_native() if entry.kind == 'native' else None
+                source_data = native.data if native else entry.recheck()
                 bases = archive_candidates(source_data)
                 index = next((i for i,b in enumerate(bases) if b.path == entry.path), None)
                 if index is None:
                     raise ReplicationError('This base is not eligible for archive or shelving.')
-                self.archive.start_loaded(entry.source, source_data, bases, {index})
+                self.archive.start_loaded(entry.source, source_data, bases, {index}, native_input=native)
                 return True
-            chosen = filedialog.askopenfilename(parent=self.root, title='Choose destination gamesave JSON',
-                                                initialdir=str(entry.source.parent) if entry.kind == 'gamesave'
-                                                else self.initial_gamesave_folder(),
-                                                initialfile=entry.source.name if entry.kind == 'gamesave' else '',
-                                                filetypes=[('Gamesave JSON', '*.json')])
+            gamesave_source = entry.kind in ('gamesave', 'native')
+            same_choice = False
+            if action == REPLICATE and gamesave_source:
+                same_choice = messagebox.askyesnocancel('Choose destination gamesave',
+                    f'Use the same gamesave as the destination?\n\n{entry.source}\n\n'
+                    'Yes: use this gamesave.\nNo: browse for a different gamesave.\nCancel: return to the viewer.', parent=self.root)
+                if same_choice is None:
+                    return
+            chosen = str(entry.source) if same_choice else choose_gamesave_file(
+                self, 'Choose destination gamesave' if action == REPLICATE else 'Choose destination gamesave JSON',
+                native=None if action == REPLICATE else False)
             if not chosen:
                 return
             destination = Path(chosen).resolve()
-            if destination.suffix.casefold() != '.json':
-                raise ReplicationError('Choose a gamesave .json export.')
-            same = entry.kind == 'gamesave' and destination.samefile(entry.source)
-            dest_data = source_data if same else load_json(destination)
             if action == REPLICATE:
-                source_bases = find_bases(source_data) if entry.kind == 'gamesave' else []
+                if destination.suffix.casefold() not in ('.json', '.hg'):
+                    raise ReplicationError('Choose a gamesave JSON or native Steam copy.')
+                same = gamesave_source and destination.samefile(entry.source)
+                mode = 0 if same else 1 if gamesave_source else 2
+                src_map = entry.native_input.mapping_path if entry.kind == 'native' else None
+                dest_map = None
+                if src_map or destination.suffix.casefold() == '.hg':
+                    if not self.confirm_native_copies():
+                        return
+                    if destination.suffix.casefold() == '.hg':
+                        dest_map = src_map if same else choose_mapping(self, destination)
+                        if not dest_map:
+                            return
+                try:
+                    self.root.configure(cursor='watch')
+                    self.root.update_idletasks()
+                    loaded = read_replication_inputs(mode, destination, entry.source, dest_map, src_map)
+                    native_dest, native_src, dest_data, source_data, raw = loaded
+                    entry.validate_loaded(source_data, native_src)
+                except (OSError, ValueError, TypeError) as exc:
+                    if entry.kind == 'native':
+                        raise ReplicationError(f'{exc}\n\nReopen the native explorer and validate a compatible key mapping before retrying.') from exc
+                    raise
+                finally:
+                    self.root.configure(cursor='')
+                source_bases = find_bases(source_data) if gamesave_source else []
                 dest_bases = find_bases(dest_data)
                 source_index = next((i for i,b in enumerate(source_bases) if b.path == entry.path), None)
-                if not dest_bases or (entry.kind == 'gamesave' and source_index is None) or (same and len(dest_bases) < 2):
+                if not dest_bases or (gamesave_source and source_index is None) or (same and len(dest_bases) < 2):
                     raise ReplicationError('The selected source or a distinct destination base is not available.')
-                self.native_source = self.native_destination = None
-                self.source_bytes = None
-                self.mode.set(0 if same else 1 if entry.kind == 'gamesave' else 2)
+                self.native_destination, self.native_source, self.source_bytes = native_dest, native_src, raw
+                self.mode.set(mode)
                 self.source_path, self.destination_path = entry.source, destination
                 self.source.set(str(entry.source))
                 self.destination.set(str(destination))
@@ -322,13 +365,18 @@ class Wizard:
                 if source_index is not None:
                     self.source_picker.current(source_index)
                     self.source_picker.event_generate('<<ComboboxSelected>>')
-            elif action == RESTORE:
-                self.archive.start_loaded(destination, dest_data, archive_candidates(dest_data), restore=entry.stored)
-            elif action == PLACEHOLDER:
-                candidates = archive_candidates(dest_data)
-                if not candidates:
-                    raise ReplicationError('No eligible planetary bases are available to shelve in that gamesave.')
-                self.archive.start_loaded(destination, dest_data, candidates, placeholder=entry)
+            else:
+                entry.recheck()
+                if destination.suffix.casefold() != '.json':
+                    raise ReplicationError('Choose a gamesave .json export.')
+                dest_data = load_json(destination)
+                if action == RESTORE:
+                    self.archive.start_loaded(destination, dest_data, archive_candidates(dest_data), restore=entry.stored)
+                elif action == PLACEHOLDER:
+                    candidates = archive_candidates(dest_data)
+                    if not candidates:
+                        raise ReplicationError('No eligible planetary bases are available to shelve in that gamesave.')
+                    self.archive.start_loaded(destination, dest_data, candidates, placeholder=entry)
             return True
         except (OSError, ValueError, TypeError) as exc:
             messagebox.showerror('Could not send base to workflow', str(exc), parent=self.root)
@@ -435,8 +483,8 @@ class Wizard:
         except (OSError, AttributeError) as exc:
             messagebox.showerror("Could not open destination folder", str(exc), parent=self.root)
 
-    def initial_gamesave_folder(self):
-        folder = self.preferences.folder(GAMESAVES)
+    def initial_gamesave_folder(self, *, native=False):
+        folder = self.preferences.folder(NATIVE_GAMESAVES if native else GAMESAVES)
         return folder if folder and Path(folder).is_dir() else None
 
     def file_row(self, label, variable, extension, *, gamesave=False):
@@ -445,18 +493,25 @@ class Wizard:
         row.pack(fill="x")
         ttk.Entry(row, textvariable=variable).pack(side="left", fill="x", expand=True)
 
-        def browse():
-            initial = self.initial_gamesave_folder() if extension == ".json" else self.last_load_directory
-            path = filedialog.askopenfilename(parent=self.root, filetypes=GAMESAVE_TYPES if gamesave else [(label, f"*{extension}")],
-                                               initialdir=initial)
+        def browse(native=False):
+            if gamesave:
+                path = choose_gamesave_file(self, f'Choose {label.lower()}', native=native)
+            else:
+                initial = self.initial_gamesave_folder() if extension == ".json" else self.last_load_directory
+                path = filedialog.askopenfilename(parent=self.root, filetypes=[(label, f"*{extension}")],
+                                                   initialdir=initial)
             if path:
                 variable.set(path)
                 self.last_load_directory = Path(path).parent
                 self.browsed_paths[str(variable)] = Path(path).resolve()
-                if extension == ".json":
-                    self.preferences.remember(GAMESAVES, Path(path).parent)
+                if extension == ".json" and not gamesave:
+                    self.preferences.remember_gamesave(path)
 
-        ttk.Button(row, text="Browse…", command=browse).pack(side="right", padx=(8, 0))
+        if gamesave:
+            ttk.Button(row, text='Browse Native…', command=lambda: browse(True)).pack(side='right', padx=(8, 0))
+            ttk.Button(row, text='Browse JSON…', command=browse).pack(side='right', padx=(8, 0))
+        else:
+            ttk.Button(row, text="Browse…", command=browse).pack(side="right", padx=(8, 0))
 
     def remember_loaded_path(self, variable, path):
         if path == self.incoming_source:
@@ -464,8 +519,7 @@ class Wizard:
         if self.browsed_paths.get(str(variable)) != path:
             self.last_load_directory = path.parent
             self.browsed_paths[str(variable)] = path
-            if path.suffix.casefold() in (".json", ".hg"):
-                self.preferences.remember(GAMESAVES, path.parent)
+            self.preferences.remember_gamesave(path)
 
     def show_bulk_export(self):
         self.page("Bulk Base Export", "Choose a readable JSON export or native Steam gamesave copy.")
@@ -586,8 +640,7 @@ class Wizard:
                 self.source_data = load_json(self.source_path) if mode else self.destination_save
                 self.finish_loaded_inputs(mode)
                 return
-            if not messagebox.askyesno('Use disposable native copies?',
-                                       'Use only disposable Steam save copies, never live saves. Native output requires a matching metadata pair and will be created only in a new folder. Continue?', parent=self.root):
+            if not self.confirm_native_copies():
                 return
             dest_map = choose_mapping(self, self.destination_path) if dest_native else None
             if dest_native and not dest_map:
@@ -598,12 +651,7 @@ class Wizard:
             destination_path, source_path = self.destination_path, self.source_path
 
             def read():
-                destination = load_native_input(destination_path, Path(dest_map), destination=True) if dest_native else None
-                dest_data = destination.data if destination else load_json(destination_path)
-                source = (load_native_input(source_path, Path(src_map)) if mode else destination) if src_native else None
-                raw = source_path.read_bytes() if mode and dest_native and not src_native else None
-                src_data = (source.data if source else json.loads(raw.decode('utf-8-sig')) if raw is not None else load_json(source_path)) if mode else dest_data
-                return destination, source, dest_data, src_data, raw
+                return read_replication_inputs(mode, destination_path, source_path, dest_map, src_map)
 
             def complete(result):
                 self.native_destination, self.native_source, self.destination_save, self.source_data, self.source_bytes = result
@@ -612,6 +660,10 @@ class Wizard:
             run_task(self, 'Reading selected gamesaves', read, complete, self.show_files)
         except (OSError, ValueError) as exc:
             messagebox.showerror('Could not load inputs', str(exc), parent=self.root)
+
+    def confirm_native_copies(self):
+        return messagebox.askyesno('Use disposable native copies?',
+            'Use only disposable Steam save copies, never live saves. Native output requires a matching metadata pair and will be created only in a new folder. Continue?', parent=self.root)
 
     def finish_loaded_inputs(self, mode):
         self.destination_bases = find_bases(self.destination_save)

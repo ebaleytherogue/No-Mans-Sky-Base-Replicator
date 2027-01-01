@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from native_gamesave import (NATIVE_FILTER, WRITE_GATE, backup_pair, derive_mapping, export_json, export_text,
                              load_mapping, open_native, readable_data, save_mapping, slot_label)
-from preferences import GAMESAVES, NATIVE_MAPPING
+from preferences import NATIVE_MAPPING
 
 
 def mapping_candidates(source, default=''):
@@ -177,9 +177,30 @@ def choose_mapping(wizard, source, *, create_only=False):
     return result
 
 
+def choose_gamesave_file(wizard, title='Choose a gamesave', *, native=None):
+    """Select the input format before opening the corresponding folder picker."""
+    if native is None:
+        json_selected = messagebox.askyesnocancel('Choose gamesave format',
+            'Which type of gamesave would you like to open?\n\n'
+            'Yes: readable gamesave JSON (.json)\nNo: native Steam gamesave copy (.hg)\nCancel: return without selecting.',
+            parent=wizard.root)
+        if json_selected is None:
+            return ''
+        native = not json_selected
+    path = filedialog.askopenfilename(parent=wizard.root, title=title,
+        initialdir=wizard.initial_gamesave_folder(native=native),
+        filetypes=[NATIVE_FILTER] if native else [('Gamesave JSON', '*.json')])
+    if path:
+        expected = '.hg' if native else '.json'
+        if Path(path).suffix.casefold() != expected:
+            messagebox.showerror('Choose a compatible gamesave', f'Choose a {expected} file for the selected format.', parent=wizard.root)
+            return ''
+        wizard.preferences.remember_gamesave(path)
+    return path
+
+
 def choose_native(wizard):
-    return filedialog.askopenfilename(parent=wizard.root, title='Choose a disposable Steam player save copy',
-                                       initialdir=wizard.initial_gamesave_folder(), filetypes=[NATIVE_FILTER])
+    return choose_gamesave_file(wizard, 'Choose a disposable Steam player save copy', native=True)
 
 
 def run_task(wizard, title, operation, complete, back, *, cancellable=True):
@@ -267,7 +288,6 @@ def decode(wizard):
         return
     source = Path(chosen)
     back = lambda: show_tools(wizard)
-    wizard.preferences.remember(GAMESAVES, source.parent)
 
     def loaded(result):
         document, mapping = result
@@ -351,7 +371,6 @@ def inspect(wizard, *, validate):
     if not chosen:
         return
     source = Path(chosen)
-    wizard.preferences.remember(GAMESAVES, source.parent)
 
     def complete(document):
         wizard.page('Gamesave integrity checks' if validate else 'Gamesave metadata',
@@ -372,7 +391,6 @@ def backup(wizard):
     if not chosen:
         return
     source = Path(chosen)
-    wizard.preferences.remember(GAMESAVES, source.parent)
     back = lambda: show_tools(wizard)
 
     def loaded(document):

@@ -90,7 +90,7 @@ class PreviewWindow(QMainWindow):
         self.view.setPage(self.page)
         self.view.loadFinished.connect(self.loaded)
         self.destroyed.connect(self.profile.deleteLater)
-        if title == 'Browse and Preview Bases' or len(entries) > 1:
+        if handoff or title == 'Browse and Preview Bases' or len(entries) > 1:
             split = QSplitter(Qt.Orientation.Horizontal)
             left = QWidget()
             layout = QVBoxLayout(left)
@@ -178,6 +178,7 @@ class PreviewWindow(QMainWindow):
                 self.companion_button.setEnabled(False)
             if self.handoff:
                 self.actions.clear()
+                self.actions.setEnabled(False)
                 self.send.setEnabled(False)
             self.content.html = b'<!doctype html><p>No matching base selected.</p>'
             self.view.load(VIEWER)
@@ -189,6 +190,9 @@ class PreviewWindow(QMainWindow):
             self.actions.clear()
             self.actions.addItems(entry['actions'])
             self.send.setEnabled(bool(entry['actions']))
+            self.actions.setEnabled(bool(entry['actions']))
+            self.send.setToolTip('Send the selected base to a compatible workflow.' if entry['actions'] else
+                                 'No compatible workflow is available for this selection. Reopen the source if validation is required.')
 
     def show_entry(self, index):
         self.current = index

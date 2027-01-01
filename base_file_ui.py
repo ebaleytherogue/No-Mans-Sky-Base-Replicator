@@ -9,7 +9,7 @@ from base_files import (BASE_TYPES, TYPE_WARNING, base_files_in, current_type, i
                         repair_copy, strip_file, type_diagnostic)
 from gamesave_base_report import generate_reports, prepare_report_rows, prepare_report_data
 from ownership_report import generate_ownership_report
-from preferences import GAMESAVES, GAMESAVE_REPORTS, OWNERSHIP_REPORT_FOLDER
+from preferences import GAMESAVE_REPORTS, OWNERSHIP_REPORT_FOLDER
 
 
 def type_editor(parent, record):
@@ -214,11 +214,8 @@ def ownership_report(wizard, initial_folder=None):
 
 
 def gamesave_base_report(wizard):
-    initial = wizard.preferences.folder(GAMESAVES)
-    choice = filedialog.askopenfilename(
-        parent=wizard.root, title='Choose a gamesave JSON export or native Steam copy',
-        filetypes=[('Gamesave JSON', '*.json'), ('Native Steam gamesave (experimental)', 'save*.hg')],
-        initialdir=initial if initial and Path(initial).is_dir() else None)
+    from native_gamesave_ui import choose_gamesave_file
+    choice = choose_gamesave_file(wizard, 'Choose a gamesave for the base report')
     if not choice:
         return
     source = Path(choice)
@@ -231,12 +228,12 @@ def gamesave_base_report(wizard):
         mapping = choose_mapping(wizard, source)
         if not mapping:
             return
-        wizard.preferences.remember(GAMESAVES, source.parent)
+        wizard.preferences.remember_gamesave(source)
         run_task(wizard, 'Reading native gamesave for report',
                  lambda: prepare_report_data(mapped_document(source, mapping)),
                  lambda prepared: show_gamesave_report(wizard, source, prepared), wizard.show_workflow)
         return
-    wizard.preferences.remember(GAMESAVES, source.parent)
+    wizard.preferences.remember_gamesave(source)
     wizard.page('Reading selected gamesave', 'Calculating the saved base-part count for the report preview.')
     progress = ttk.Label(wizard.body, text='Reading gamesave JSON.')
     progress.pack(anchor='w')
