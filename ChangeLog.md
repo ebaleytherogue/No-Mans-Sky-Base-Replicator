@@ -6,6 +6,16 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 
 ### Added
 
+- **Native NMS Gamesaves folder preference (v2.0.0 development):** Configure a separate native `.hg` input folder in File → Preferences. Native file choosers use it; JSON choosers retain the existing gamesave files location. Choose JSON or native input before browsing. Remember browsed locations updates only the corresponding folder, and disabling it preserves both presets. No live-save directory is automatically discovered or opened.
+
+- **Native viewer hand-offs (v2.0.0 development):** Send a mapped native gamesave base directly to Replicate a Base, Archive or Shelve (eligible bases; modified gamesaves are readable JSON only), or a configured compatible 3D Base Aligner. Recheck the original native data, exact base path and private mapping before hand-off. Replication uses the normal native-aware input validation and separate-output safeguards; no original `.hg` file is modified.
+
+- **Guided native key mapping (v2.0.0 development):** Native workflows explain that the private field-mapping file is reusable across compatible `.hg` saves, suggest the matching sidecar or configured default, and validate the chosen map at each use. If incompatibility is detected, stop the workflow and guide the user to select or create a compatible replacement. Create a mapping from an exact matching readable JSON export without leaving the current workflow; optionally remember it in Preferences. JSON-only workflows need no mapping.
+
+- **Native Steam gamesave tools (v2.0.0 development):** Decode explicitly selected player-save copies to raw or mapped readable JSON, derive a private mapping from a matching export, inspect and validate modern paired metadata, and create byte-identical backups. Encode template-matched readable JSON to a new native pair when unchanged or only one construction array differs; reject unrelated edits or precision loss.
+
+- **Native construction replication (v2.0.0 development):** The existing replication wizard and CLI accept JSON, native Steam gamesaves and `.nmsbase` sources, including mixed-format copies. For native destinations choose a new verified native pair folder or readable JSON, plus the companion base export. Preserve the destination's identity, unrelated payload bytes and unknown metadata. Native preview, bulk export, reports, archive/shelve/restore and duplicate repair accept mapped native copies; direct native archive/restore/duplicate output remains gated, with readable JSON output available. No live writes. Dan successfully opened and loaded both no-change and edited native test pairs in NMSE and NMS. Existing JSON-only workflows remain available.
+
 - **Recursive Base Ownership Report (v1.6.2):** Choose whether to include sub-folders immediately after selecting the source folder. The consolidated CSV includes each export's full source folder, local file modification timestamp, and saved base-part count. Progress and an expanded completion summary show cataloged files, folders, parsing results and skipped inaccessible paths; source exports remain untouched.
 
 - **Remember viewer display (v1.6.1):** A new Remember checkbox beside Display retains Points or Shapes across bases and application restarts. Points remains the default when Remember is unchecked; bases without usable meshes fall back to Points without forgetting a saved Shapes preference.
@@ -24,6 +34,8 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 - **Redesigned Windows workflow selection:** The opening screen now presents all eight workflows as equally sized, dedicated buttons, with **Replicate a Base** launching its own four-step wizard. The landing page no longer has a page number or Next button, and workflow navigation provides a clear return to the selection screen without changing the underlying base management operations.
 
 ### Fixed
+
+- **Viewer destination filename display (v2.0.0 development):** Explicitly offer the already-open gamesave as the replication destination, showing its complete path, or browse for another JSON/native copy without a prefilled filename. This avoids Windows horizontally scrolling the filename field and preserves the existing exact source selection. No intermediate gamesave file is created.
 
 - **Preferences window location (v1.6.2):** Remember the Preferences window's own location across openings and sessions when Remember window location is enabled, including when closed with Cancel or the title-bar X. Otherwise, or if the saved location is no longer reachable, center Preferences over the main application window without changing its size.
 

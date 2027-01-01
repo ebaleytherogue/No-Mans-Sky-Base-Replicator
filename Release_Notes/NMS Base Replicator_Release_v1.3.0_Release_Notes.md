@@ -8,7 +8,7 @@ This release introduces a redesigned Windows application interface, making the R
 - **Replicate a Base** is now a dedicated workflow, alongside the existing archive, shelving, restoration, export, repair, ownership, and reporting tools.
 - Removed the **1 of 4** designation and **Next** button from the launch screen. Selecting a workflow button immediately opens the corresponding operation.
 
-![NMS Base Replicator v1.3.0 — New Workflow Selection Screen](NMS%20Base%20Replicator_Launch_Screen_v1.3.0_%202026-12-25%20221747.png)
+![NMS Base Replicator v1.3.0 — New Workflow Selection Screen](../NMS%20Base%20Replicator_Launch_Screen_v1.3.0_%202026-12-25%20221747.png)
 
 ### Improved Base Replication Workflow
 

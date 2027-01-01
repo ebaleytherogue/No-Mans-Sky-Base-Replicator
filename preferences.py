@@ -15,12 +15,14 @@ from companion_handoff import ALIGNER, companion_status
 
 
 GAMESAVES = 'Gamesave files location'
+NATIVE_GAMESAVES = 'Native NMS Gamesaves'
+NATIVE_MAPPING = 'Default native gamesave key mapping file'
 GAMESAVE_REPORTS = 'Gamesave Base Report output folder'
 OWNERSHIP_REPORT_FOLDER = 'ownership_report_folder'
 DUPE_REPAIR_FOLDER = 'Duplicate Base Repair output folder'
 FOLDERS = ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases', GAMESAVES,
-           GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS, ALIGNER)
-PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER,)
+           NATIVE_GAMESAVES, GAMESAVE_REPORTS, DUPE_REPAIR_FOLDER, MODELS, ALIGNER)
+PATH_PREFERENCES = FOLDERS + (OWNERSHIP_REPORT_FOLDER, NATIVE_MAPPING)
 REMEMBER_FOLDERS = 'remember_browsed_locations'
 REMEMBER_WINDOW = 'remember_window_location'
 PREFERENCES_POSITION = 'preferences_window_position'
@@ -98,6 +100,8 @@ class Preferences:
             'Shelved_Bases': str(Path.home() / 'Documents' / 'Shelved_Bases'),
             'Placeholder_Bases': str(app.resolve().parent / 'Placeholder_Bases'),
             GAMESAVES: '',
+            NATIVE_GAMESAVES: '',
+            NATIVE_MAPPING: '',
             GAMESAVE_REPORTS: '',
             DUPE_REPAIR_FOLDER: '',
             MODELS: '',
@@ -170,6 +174,14 @@ class Preferences:
         if self.values[REMEMBER_FOLDERS] and self.values[key] != normalized:
             self.update({key: normalized})
 
+    def remember_gamesave(self, path):
+        """Keep native input and readable JSON browse history independent."""
+        path = Path(path)
+        if path.suffix.casefold() == '.hg':
+            self.remember(NATIVE_GAMESAVES, path.parent)
+        elif path.suffix.casefold() == '.json':
+            self.remember(GAMESAVES, path.parent)
+
     def restore_position(self):
         position = self.values.get('window_position', '')
         match = re.fullmatch(r'([+-]\d+)([+-]\d+)', position)
@@ -231,6 +243,25 @@ class Preferences:
                                           if model_folder_valid(path) else 'No compatible manifest; previews will use Points.'))
                 variable.trace_add('write', model_status)
                 model_status()
+        mapping = folders[NATIVE_MAPPING] = tk.StringVar(value=self.values[NATIVE_MAPPING])
+        ttk.Label(panel, text=NATIVE_MAPPING).pack(anchor='w')
+        row = ttk.Frame(panel)
+        row.pack(fill='x', pady=(0, 4))
+        ttk.Entry(row, width=60, textvariable=mapping).pack(side='left', fill='x', expand=True)
+
+        def browse_mapping():
+            current = mapping.get().strip()
+            path = filedialog.askopenfilename(parent=dialog, title='Choose a private key mapping',
+                                              initialdir=Path(current).parent if current else None,
+                                              filetypes=[('JSON key mapping', '*.json')])
+            if path:
+                mapping.set(normalize_folder_path(path))
+
+        ttk.Button(row, text='Browse.', command=browse_mapping).pack(side='right', padx=8)
+        ttk.Button(row, text='Clear', command=lambda: mapping.set('')).pack(side='right')
+        ttk.Label(panel, text='Optional: generated from a native save and its exact readable JSON export. '
+                  'Each selected native save is checked; JSON-only workflows need no map.',
+                  wraplength=620).pack(anchor='w', pady=(0, 8))
         remember_folders = tk.BooleanVar(value=self.values[REMEMBER_FOLDERS])
         remember_window = tk.BooleanVar(value=self.values[REMEMBER_WINDOW])
         ttk.Checkbutton(panel, text='Remember browsed locations', variable=remember_folders).pack(anchor='w')

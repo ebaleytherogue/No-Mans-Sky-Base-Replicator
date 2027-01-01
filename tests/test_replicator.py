@@ -28,7 +28,7 @@ class ReplicatorTests(unittest.TestCase):
         self.assertEqual([b.name for b in find_bases(self.save)], ['Original', 'Destination'])
 
     def test_two_gamesave_workflow_label_has_no_reference_object_note(self):
-        self.assertEqual(WORKFLOWS[1], 'Two gamesave JSON files')
+        self.assertEqual(WORKFLOWS[1], 'Two gamesave files (JSON or native Steam)')
 
     def test_same_save_replication_changes_only_target_objects(self):
         original = json.loads(json.dumps(self.save))

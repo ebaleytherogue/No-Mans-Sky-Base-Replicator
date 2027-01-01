@@ -37,6 +37,7 @@ class PreviewEntry:
     path: tuple = ()
     stored: object = None
     archive_eligible: bool = False
+    native_input: object = None
 
     @property
     def name(self):
@@ -51,7 +52,9 @@ class PreviewEntry:
 
     @property
     def actions(self):
-        if self.kind == 'gamesave':
+        if self.kind == 'native' and self.native_input is None:
+            return ()  # No validated source context to transfer.
+        if self.kind in ('gamesave', 'native'):
             return (REPLICATE, ARCHIVE) if self.archive_eligible else (REPLICATE,)
         if self.kind == 'stored':
             return (REPLICATE, INSPECT, RESTORE) if not self.stored.experimental_type else (REPLICATE, INSPECT)
@@ -61,6 +64,8 @@ class PreviewEntry:
 
     def recheck(self):
         """Re-read by path, never by name. Reject any changed record before handoff."""
+        if self.kind == 'native':
+            return self.recheck_native().data
         if self.kind == 'gamesave':
             data = load_json(self.source)
             try:
@@ -72,6 +77,34 @@ class PreviewEntry:
         if current != self.record or (self.stored is not None and read_entry(self.source) != self.stored):
             raise ReplicationError('The selected base changed on disk. Reopen the explorer before sending it.')
         return data
+
+    def validate_loaded(self, data, native_input=None):
+        """Validate the exact record against newly loaded workflow inputs."""
+        if self.kind == 'native':
+            if self.native_input is None or native_input is None:
+                raise ReplicationError('No validated native source is available. Reopen the explorer.')
+            original = self.native_input
+            if (native_input.document.data != original.document.data or
+                    native_input.mapping != original.mapping):
+                raise ReplicationError('The native save or key mapping changed. Reopen the explorer and validate the mapping again.')
+            native_input.recheck()
+        try:
+            current = get_at(data, self.path) if self.path else data
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ReplicationError('The selected base no longer exists. Reopen the explorer.') from exc
+        if current != self.record or (self.stored is not None and read_entry(self.source) != self.stored):
+            raise ReplicationError('The selected base changed on disk. Reopen the explorer before sending it.')
+
+    def recheck_native(self):
+        if self.native_input is None:
+            raise ReplicationError('No validated native source is available. Reopen the explorer.')
+        from gamesave_input import load_native_input
+        try:
+            loaded = load_native_input(self.source, self.native_input.mapping_path)
+            self.validate_loaded(loaded.data, loaded)
+        except (OSError, ValueError, TypeError) as exc:
+            raise ReplicationError(f'{exc}\nReopen the native preview and select or create a compatible key mapping before retrying.') from exc
+        return loaded
 
 
 def file_entry(path):
@@ -87,6 +120,14 @@ def gamesave_entries(path):
     archive_paths = {base.path for base in archive_candidates(save)}
     return [PreviewEntry(get_at(save, b.path), path, 'gamesave', b.path,
                          archive_eligible=b.path in archive_paths) for b in find_bases(save)]
+
+
+def native_entries(loaded):
+    save = loaded.data
+    archive_paths = {base.path for base in archive_candidates(save)}
+    return [PreviewEntry(get_at(save, b.path), loaded.document.source, 'native', b.path,
+                         archive_eligible=b.path in archive_paths, native_input=loaded)
+            for b in find_bases(save)]
 
 
 def folder_entries(folder):
@@ -172,4 +213,10 @@ def metadata(entry):
              f'Galaxy: {galaxy}', f'Source: {entry.source}', f'Record path: {entry.path}' if entry.path else '',
              'Owner:']
     lines.extend(f'  {k}: {v}' for k, v in owner.items()) if isinstance(owner, dict) else lines.append('  (unavailable)')
+    if entry.kind == 'native':
+        lines.append('\nNative source: read-only. Replication creates separate output files; archive/shelve changes use readable JSON only.')
+        if entry.native_input is None:
+            lines.append('No validated native source context is available for hand-off. Reopen the save in Browse and Preview Bases.')
+        elif not entry.archive_eligible:
+            lines.append('Archive/shelve hand-off is available only for eligible planetary bases.')
     return '\n'.join(line for line in lines if line)

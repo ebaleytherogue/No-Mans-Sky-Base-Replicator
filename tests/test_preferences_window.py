@@ -6,7 +6,7 @@ from tkinter import ttk
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from preferences import (PREFERENCES_POSITION, REMEMBER_FOLDERS, REMEMBER_WINDOW,
+from preferences import (GAMESAVES, NATIVE_GAMESAVES, PREFERENCES_POSITION, REMEMBER_FOLDERS, REMEMBER_WINDOW,
                          Preferences, preferences_location)
 
 
@@ -107,3 +107,23 @@ class PreferencesWindowTests(TestCase):
         self.move(dialog, 110, 90)
         self.control(dialog, 'Cancel').invoke()
         self.assertEqual(self.prefs.values[PREFERENCES_POSITION], [])
+
+    def test_native_gamesaves_folder_is_editable_and_persistent(self):
+        native = self.path.parent/'native-copies'
+        native.mkdir()
+        json_folder = self.path.parent/'json-exports'
+        json_folder.mkdir()
+        self.prefs.update({GAMESAVES: str(json_folder)})
+        dialog = self.show()
+        panel = dialog.winfo_children()[0]
+        children = panel.winfo_children()
+        label = next(widget for widget in children if isinstance(widget, ttk.Label)
+                     and widget.cget('text') == NATIVE_GAMESAVES)
+        row = children[children.index(label) + 1]
+        entry = next(widget for widget in row.winfo_children() if isinstance(widget, ttk.Entry))
+        self.assertEqual(entry.get(), '')
+        entry.insert(0, str(native))
+        self.control(dialog, 'Save').invoke()
+        reloaded = Preferences(self.root, self.path)
+        self.assertEqual(reloaded.folder(NATIVE_GAMESAVES), str(native))
+        self.assertEqual(reloaded.folder(GAMESAVES), str(json_folder))

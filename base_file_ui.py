@@ -7,9 +7,9 @@ from tkinter import filedialog, messagebox, ttk
 
 from base_files import (BASE_TYPES, TYPE_WARNING, base_files_in, current_type, inspect_base,
                         repair_copy, strip_file, type_diagnostic)
-from gamesave_base_report import generate_reports, prepare_report_rows
+from gamesave_base_report import generate_reports, prepare_report_rows, prepare_report_data
 from ownership_report import generate_ownership_report
-from preferences import GAMESAVES, GAMESAVE_REPORTS, OWNERSHIP_REPORT_FOLDER
+from preferences import GAMESAVE_REPORTS, OWNERSHIP_REPORT_FOLDER
 
 
 def type_editor(parent, record):
@@ -214,18 +214,26 @@ def ownership_report(wizard, initial_folder=None):
 
 
 def gamesave_base_report(wizard):
-    initial = wizard.preferences.folder(GAMESAVES)
-    choice = filedialog.askopenfilename(
-        parent=wizard.root, title='Choose a gamesave JSON export',
-        filetypes=[('Gamesave JSON', '*.json')],
-        initialdir=initial if initial and Path(initial).is_dir() else None)
+    from native_gamesave_ui import choose_gamesave_file
+    choice = choose_gamesave_file(wizard, 'Choose a gamesave for the base report')
     if not choice:
         return
     source = Path(choice)
-    if source.suffix.casefold() != '.json':
-        messagebox.showerror('Choose a gamesave JSON', 'Use a .json file.', parent=wizard.root)
+    native = source.suffix.casefold() == '.hg'
+    if source.suffix.casefold() != '.json' and not native:
+        messagebox.showerror('Choose a gamesave', 'Use a .json export or native Steam player .hg copy.', parent=wizard.root)
         return
-    wizard.preferences.remember(GAMESAVES, source.parent)
+    if native:
+        from native_gamesave_ui import choose_mapping, mapped_document, run_task
+        mapping = choose_mapping(wizard, source)
+        if not mapping:
+            return
+        wizard.preferences.remember_gamesave(source)
+        run_task(wizard, 'Reading native gamesave for report',
+                 lambda: prepare_report_data(mapped_document(source, mapping)),
+                 lambda prepared: show_gamesave_report(wizard, source, prepared), wizard.show_workflow)
+        return
+    wizard.preferences.remember_gamesave(source)
     wizard.page('Reading selected gamesave', 'Calculating the saved base-part count for the report preview.')
     progress = ttk.Label(wizard.body, text='Reading gamesave JSON.')
     progress.pack(anchor='w')
@@ -238,7 +246,6 @@ def gamesave_base_report(wizard):
     try:
         wizard.root.configure(cursor='watch')
         prepared = prepare_report_rows(source, status)
-        part_count = sum(int(row.get('Base Parts', 0)) for row in prepared[0])
     except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
         messagebox.showerror('Could not read gamesave', str(exc), parent=wizard.root)
         wizard.show_workflow()
@@ -246,6 +253,11 @@ def gamesave_base_report(wizard):
     finally:
         wizard.root.configure(cursor='')
 
+    show_gamesave_report(wizard, source, prepared)
+
+
+def show_gamesave_report(wizard, source, prepared):
+    part_count = sum(int(row.get('Base Parts', 0)) for row in prepared[0])
     wizard.page('Gamesave Base Report Generator', f'Selected gamesave: {source.name}')
     count_panel = ttk.LabelFrame(wizard.body, text='TOTAL SAVED BASE PARTS', padding=14)
     count_panel.pack(fill='x', pady=(0, 12))

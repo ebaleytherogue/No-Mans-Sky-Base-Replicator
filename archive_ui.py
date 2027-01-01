@@ -20,6 +20,7 @@ class ArchiveUI:
         self.folders = {name: tk.StringVar() for name in
                         ('Archived_Bases', 'Shelved_Bases', 'Placeholder_Bases')}
         self.handoff_placeholder = None
+        self.native_input = None
         self.refresh_folders()
 
     def refresh_folders(self):
@@ -27,8 +28,8 @@ class ArchiveUI:
             variable.set(self.wizard.preferences.folder(name))
 
     def open(self):
-        self.wizard.page('Archive, Shelve, and Restore', 'Choose an NMSE gamesave JSON export.')
-        self.wizard.file_row('Gamesave JSON', self.wizard.destination, '.json')
+        self.wizard.page('Archive, Shelve, and Restore', 'Choose a JSON export or native Steam copy. Modified saves are exported as readable JSON.')
+        self.wizard.file_row('Gamesave', self.wizard.destination, '.json', gamesave=True)
         for name, variable in self.folders.items():
             ttk.Label(self.body, text=name.replace('_', ' ')).pack(anchor='w', pady=(8, 3))
             row = ttk.Frame(self.body)
@@ -56,25 +57,42 @@ class ArchiveUI:
     def load(self, restoring):
         try:
             path = Path(self.wizard.destination.get().strip()).resolve()
+            self.native_input = None
+            if path.suffix.casefold() == '.hg':
+                from native_gamesave_ui import choose_mapping, run_task
+                from gamesave_input import load_native_input
+                mapping = choose_mapping(self.wizard, path)
+                if not mapping:
+                    return
+                def complete(loaded):
+                    self.native_input = loaded
+                    self.finish_load(path, loaded.data, restoring)
+                run_task(self.wizard, 'Reading native gamesave for archive/restore',
+                         lambda: load_native_input(path, Path(mapping)), complete, self.open)
+                return
             if path.suffix.casefold() != '.json':
-                raise ReplicationError('Choose a gamesave .json export.')
-            self.save = load_json(path)
-            self.wizard.remember_loaded_path(self.wizard.destination, path)
-            self.source = path
-            self.bases = archive_candidates(self.save)
-            self.selected = set()
-            self.handoff_placeholder = None
-            if restoring:
-                self.catalog()
-            else:
-                self.select_bases()
+                raise ReplicationError('Choose a gamesave .json export or native Steam copy.')
+            self.finish_load(path, load_json(path), restoring)
         except (OSError, ValueError) as exc:
             self.error(exc)
 
-    def start_loaded(self, path, save, bases, selected=None, restore=None, placeholder=None):
+    def finish_load(self, path, save, restoring):
+        self.save = save
+        self.wizard.remember_loaded_path(self.wizard.destination, path)
+        self.source = path
+        self.bases = archive_candidates(self.save)
+        self.selected = set()
+        self.handoff_placeholder = None
+        if restoring:
+            self.catalog()
+        else:
+            self.select_bases()
+
+    def start_loaded(self, path, save, bases, selected=None, restore=None, placeholder=None, native_input=None):
         """Use the already-revalidated explorer selection, without a second file picker."""
         self.wizard.destination.set(str(path))
         self.wizard.remember_loaded_path(self.wizard.destination, path)
+        self.native_input = native_input
         self.source, self.save, self.bases = path, save, bases
         self.selected = set(selected or ())
         self.handoff_placeholder = placeholder
@@ -109,7 +127,8 @@ class ArchiveUI:
         return fnmatchcase(value.casefold(), pattern.strip().casefold() or '*')
 
     def select_bases(self):
-        self.wizard.page('Choose bases to archive or shelve', 'Check bases individually or select the filtered matches.')
+        self.wizard.page('Choose bases to archive or shelve', 'Check bases individually or select the filtered matches.' +
+                         (' Native input is read-only; modified saves are exported as new readable JSON.' if self.native_input else ''))
         pattern = tk.StringVar()
         self.filter_row(pattern)
         tree = self.table([('Select', 60), ('Base', 230), ('Objects', 65), ('Address', 130)])
@@ -482,6 +501,8 @@ class ArchiveUI:
 
     def finish(self, operation, output):
         try:
+            if self.native_input is not None:
+                self.native_input.recheck()
             self.root.configure(cursor='watch')
             self.root.update_idletasks()
             result = operation()

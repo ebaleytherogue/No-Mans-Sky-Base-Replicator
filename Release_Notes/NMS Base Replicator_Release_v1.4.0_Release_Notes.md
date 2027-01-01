@@ -32,7 +32,7 @@ Folder-level reporting, ownership stripping, bulk export and duplicate repair ar
 
 - A new **3D object models location** preference allows the Replicator to reference the same existing model folder as the No Man's Sky 3D Base Aligner. This is optional; Points mode works without models or the Aligner installed.
 - Shapes is unavailable when no compatible models are found for the selected base. A valid model library is not required to preview construction positions.
-- Model assets are not bundled or modified. See [VIEWER-LICENSING.md](VIEWER-LICENSING.md) for the authorized viewer source reuse and separate model attribution. The Replicator remains MIT licensed.
+- Model assets are not bundled or modified. See [VIEWER-LICENSING.md](../VIEWER-LICENSING.md) for the authorized viewer source reuse and separate model attribution. The Replicator remains MIT licensed.
 
 ### Windows Portable Build and Compatibility
 

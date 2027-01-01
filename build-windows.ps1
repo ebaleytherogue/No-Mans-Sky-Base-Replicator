@@ -94,7 +94,7 @@ VSVersionInfo(
     if ($exeVersion.FileVersion -ne $releaseVersion -or $exeVersion.ProductVersion -ne $releaseVersion) {
         throw "The built EXE does not report the expected version '$releaseVersion'."
     }
-    $guideFiles = @("Base_Replicator_Base_Templates.zip", "No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md", "VIEWER-LICENSING.md")
+    $guideFiles = @("Base_Replicator_Base_Templates.zip", "No-Mans-Sky-Base-Replicator_About_Mac_and_Linux.md", "VIEWER-LICENSING.md", "NATIVE-GAMESAVE.md")
     Copy-Item -LiteralPath (@("LICENSE") + $guideFiles) -Destination $bundle
     # Include the notices actually shipped by the installed Qt binding packages.
     # Public redistribution requires checking all applicable Qt/Chromium terms.
@@ -104,12 +104,21 @@ VSVersionInfo(
     }
     Copy-Item -LiteralPath README.md -Destination "$bundle/Windows-Quick-Start.md"
     Copy-Item -LiteralPath "Python Examples" -Destination $bundle -Recurse
-    Copy-Item -LiteralPath (@("main.py", "replicator.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_gpu.js", "preview_models.py", "preview_session.py", "preview_window.py", "companion_handoff.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
+    Copy-Item -LiteralPath (@("main.py", "replicator.py", "native_gamesave.py", "native_gamesave_ui.py", "native_base_edit.py", "gamesave_input.py", "archive.py", "archive_ui.py", "bulk_export.py", "duplicate_base_repair.py", "duplicate_base_ui.py", "wizard.py", "base_preview.py", "base_preview.html", "preview_gpu.js", "preview_models.py", "preview_session.py", "preview_window.py", "companion_handoff.py", "base_file_ui.py", "base_files.py", "preferences.py", "gamesave_base_report.py", "ownership_report.py", "galaxy_names.py", "requirements-windows.txt") + $guideFiles) -Destination "$bundle/Python Examples"
     Copy-Item -LiteralPath README.md -Destination "$bundle/Python Examples/README.md"
     Expand-Archive -LiteralPath Base_Replicator_Base_Templates.zip -DestinationPath "$bundle/Placeholder_Bases"
     & $Python -c "import sys; from pathlib import Path; from archive import discover_templates; discover_templates(Path(sys.argv[1]))" "$bundle/Placeholder_Bases"
     if ($LASTEXITCODE -ne 0) {
         throw "The bundled placeholder bases failed validation."
+    }
+
+    # Developer-only files must not enter the portable application or its ZIP.
+    $developmentFiles = Get-ChildItem -LiteralPath $bundle -Recurse -Force | Where-Object {
+        $_.Name -in @('Release_Notes', 'Test_Results', 'test-windows.ps1', 'TESTING.md') -or
+        $_.Name -like '*_Release_Notes.md' -or $_.Name -like 'Test_Results_*.txt'
+    }
+    if ($developmentFiles) {
+        throw "Portable bundle contains development-only files: $($developmentFiles.FullName -join ', ')"
     }
 
     $zip = "dist/NMS-Base-Replicator-Windows-x64-Portable_v$releaseVersion.zip"

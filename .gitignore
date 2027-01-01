@@ -3,3 +3,8 @@
 /dist/
 __pycache__/
 BUILD-WINDOWS.md
+# Private native gamesave interoperability fixtures; never distribute.
+/_gamesaves/
+# Locally generated automated test results; retain source tests in Git.
+/Test_Results/
+/Test_Results_*.txt
