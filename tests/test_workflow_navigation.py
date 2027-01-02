@@ -1,4 +1,6 @@
 """Exercise the workflow menu and wizard navigation with real Tk widgets."""
+import csv
+import json
 import tkinter as tk
 from tkinter import ttk
 import unittest
@@ -6,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from preferences import GAMESAVES, NATIVE_GAMESAVES, REMEMBER_FOLDERS, Preferences
+from preferences import GAMESAVES, GAMESAVE_REPORTS, NATIVE_GAMESAVES, REMEMBER_FOLDERS, Preferences
 from replicator import load_json, serialize_json
 from wizard import WORKFLOWS, Wizard
 from base_preview import ARCHIVE, REPLICATE, gamesave_entries, native_entries
@@ -562,6 +564,88 @@ class WorkflowNavigationTests(unittest.TestCase):
             self.click('Gamesave Base Report Generator')
             error.assert_called_once()
         self.assertEqual(self.heading(), 'Choose a Workflow')
+
+    def report_fixture(self):
+        return {'Version': 4748, 'BaseContext': {'PlayerStateData': {'PersistentPlayerBases': [
+            {'Name': 'Synthetic Base', 'GalacticAddress': '0x1001001001001',
+             'Owner': {'UID': 'synthetic-player'}, 'Position': [1, 2, 3],
+             'Objects': [{'ObjectID': '^BUILDSAVE'}, {'ObjectID': '^PART'}]}
+        ]}}}
+
+    def assert_report_created(self, folder):
+        self.assertEqual(self.heading(), 'Gamesave base report created')
+        csv_path, = folder.glob('My_Bases_Detail_*.csv')
+        summary_path, = folder.glob('My_Bases_Summary_*.md')
+        with csv_path.open(encoding='utf-8-sig', newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['Base Name'], 'Synthetic Base')
+        self.assertEqual(rows[0]['Base Parts'], '2')
+        self.assertIn('Gamesave Base Report Summary', summary_path.read_text(encoding='utf-8'))
+        self.assertEqual(self.root.cget('cursor'), '')
+
+    def test_json_gamesave_report_button_creates_both_reports(self):
+        source = self.directory / 'synthetic;save.json'
+        source.write_bytes(serialize_json(self.report_fixture()))
+        before = source.read_bytes()
+        output = self.directory / 'reports'
+        self.wizard.preferences.update({GAMESAVE_REPORTS: str(output)})
+        with patch('native_gamesave_ui.choose_gamesave_file', return_value=str(source)), \
+                patch('base_file_ui.messagebox.showerror') as error, \
+                patch.object(self.root, 'report_callback_exception') as callback_error:
+            self.click('Gamesave Base Report Generator')
+            self.assertEqual(self.heading(), 'Gamesave Base Report Generator')
+            self.click('Generate Reports')
+            error.assert_not_called()
+            callback_error.assert_not_called()
+        self.assert_report_created(output)
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_native_gamesave_report_button_creates_both_reports(self):
+        from native_gamesave import pack_blocks
+        data = self.report_fixture()
+        source = self.directory / 'save8.hg'
+        before = pack_blocks(json.dumps(data).encode('utf-8') + b'\0')
+        source.write_bytes(before)
+        mapping = self.directory / 'mapping.json'
+        keys = ('Version', 'BaseContext', 'PlayerStateData', 'PersistentPlayerBases', 'Name',
+                'GalacticAddress', 'Owner', 'UID', 'Position', 'Objects', 'ObjectID')
+        mapping.write_text(json.dumps({key: key for key in keys}), encoding='utf-8')
+
+        def immediate(wizard, title, operation, complete, back):
+            complete(operation())
+
+        with patch('native_gamesave_ui.choose_gamesave_file', return_value=str(source)), \
+                patch('native_gamesave_ui.choose_mapping', return_value=str(mapping)), \
+                patch('native_gamesave_ui.run_task', side_effect=immediate), \
+                patch('base_file_ui.messagebox.showerror') as error, \
+                patch.object(self.root, 'report_callback_exception') as callback_error:
+            self.click('Gamesave Base Report Generator')
+            self.assertEqual(self.heading(), 'Gamesave Base Report Generator')
+            self.click('Generate Reports')
+            error.assert_not_called()
+            callback_error.assert_not_called()
+        self.assert_report_created(self.directory)
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_gamesave_report_unexpected_failure_is_visible_and_retryable(self):
+        source = self.directory / 'synthetic.json'
+        source.write_bytes(serialize_json(self.report_fixture()))
+        with patch('native_gamesave_ui.choose_gamesave_file', return_value=str(source)), \
+                patch('base_file_ui.messagebox.showerror') as error, \
+                patch.object(self.root, 'report_callback_exception') as callback_error:
+            self.click('Gamesave Base Report Generator')
+            with patch('base_file_ui.generate_reports', side_effect=NameError('unexpected failure')):
+                self.click('Generate Reports')
+            error.assert_called_once()
+            self.assertIn('NameError: unexpected failure', error.call_args.args[1])
+            self.assertEqual(self.heading(), 'Gamesave Base Report Generator')
+            self.assertEqual(self.root.cget('cursor'), '')
+            self.assertFalse(list(self.directory.glob('My_Bases_*')))
+            self.click('Generate Reports')
+            callback_error.assert_not_called()
+            error.assert_called_once()
+        self.assert_report_created(self.directory)
 
 
 if __name__ == '__main__':

@@ -272,6 +272,10 @@ def show_gamesave_report(wizard, source, prepared):
     progress = ttk.Label(wizard.body, text='')
     progress.pack(anchor='w', pady=(12, 0))
 
+    def status(message):
+        progress.configure(text=message)
+        wizard.root.update_idletasks()
+
     def open_file(path, label):
         try:
             os.startfile(str(path.resolve()))
@@ -279,15 +283,17 @@ def show_gamesave_report(wizard, source, prepared):
             messagebox.showerror(f'Could not open {label}', str(exc), parent=wizard.root)
 
     def create_report():
-        progress.configure(text='Preparing reports.')
-        wizard.root.configure(cursor='watch')
-        wizard.root.update_idletasks()
         try:
+            wizard.root.configure(cursor='watch')
+            status('Preparing reports.')
             output_folder = wizard.preferences.folder(GAMESAVE_REPORTS) or source.parent
             csv_path, summary_path, row_count, filtered_count, repeated_groups = generate_reports(
                 source, status, output_dir=output_folder, prepared=prepared)
-        except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as exc:
-            messagebox.showerror('Could not create gamesave base report', str(exc), parent=wizard.root)
+        except Exception as exc:
+            # This UI callback is the error boundary, including unexpected programming errors.
+            status('Report generation failed. You can try again.')
+            messagebox.showerror('Could not create gamesave base report',
+                                 f'{type(exc).__name__}: {exc}', parent=wizard.root)
             return
         finally:
             wizard.root.configure(cursor='')

@@ -35,6 +35,8 @@ This file records user-facing changes to the No Man's Sky Base Replicator.
 
 ### Fixed
 
+- **Gamesave Base Report Generator (v2.0.1):** Restore the Generate Reports button for both gamesave JSON exports and mapped native Steam `.hg` copies. The workflow now generates the detailed CSV and Markdown summary after the saved base-part preview, displays progress, and reports unexpected generation errors with an opportunity to retry. Original gamesaves remain unchanged.
+
 - **Viewer destination filename display (v2.0.0 development):** Explicitly offer the already-open gamesave as the replication destination, showing its complete path, or browse for another JSON/native copy without a prefilled filename. This avoids Windows horizontally scrolling the filename field and preserves the existing exact source selection. No intermediate gamesave file is created.
 
 - **Preferences window location (v1.6.2):** Remember the Preferences window's own location across openings and sessions when Remember window location is enabled, including when closed with Cancel or the title-bar X. Otherwise, or if the saved location is no longer reachable, center Preferences over the main application window without changing its size.
